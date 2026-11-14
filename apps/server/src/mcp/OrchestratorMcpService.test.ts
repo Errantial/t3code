@@ -2213,8 +2213,12 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.include(refused.message, "Allowed: minimal, low, medium, high, xhigh.");
         assert.equal((yield* Ref.get(dispatched)).length, 1);
       }).pipe(
-        Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))),
-        Effect.provide(NodeCrypto.layer),
+        Effect.provide(
+          layerOrchestratorService.pipe(
+            Layer.provide(layerDependencies),
+            Layer.provideMerge(NodeCrypto.layer),
+          ),
+        ),
       );
     }),
   );
@@ -3012,8 +3016,12 @@ describe("OrchestratorMcpService provider resolution", () => {
         ]);
         assert.equal(captured[1]?.modelSelection, undefined);
       }).pipe(
-        Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))),
-        Effect.provide(NodeCrypto.layer),
+        Effect.provide(
+          layerOrchestratorService.pipe(
+            Layer.provide(layerDependencies),
+            Layer.provideMerge(NodeCrypto.layer),
+          ),
+        ),
       );
     }),
   );
