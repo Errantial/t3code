@@ -7,7 +7,9 @@ import {
   vbsStringLiteral,
 } from "./remoteRuntimeSyncMigration.ts";
 
-describe("planHiddenLauncher", () => {
+// The migration rewrites Windows scheduled tasks; its fixtures are Windows paths.
+/* oxlint-disable t3code/no-global-process-runtime -- selecting a Windows-only suite */
+describe.skipIf(process.platform !== "win32")("planHiddenLauncher", () => {
   it("wraps the PowerShell task the Framework created", () => {
     const plan = planHiddenLauncher({
       execute: "powershell.exe",
@@ -61,7 +63,9 @@ describe("planHiddenLauncher", () => {
   });
 });
 
-describe("renderHiddenLauncher", () => {
+// The migration rewrites Windows scheduled tasks; its fixtures are Windows paths.
+/* oxlint-disable t3code/no-global-process-runtime -- selecting a Windows-only suite */
+describe.skipIf(process.platform !== "win32")("renderHiddenLauncher", () => {
   it("runs the command hidden and does not wait", () => {
     const plan = planHiddenLauncher({
       execute: "powershell.exe",
