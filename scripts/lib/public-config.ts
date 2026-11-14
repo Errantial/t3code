@@ -34,6 +34,7 @@ export interface DesktopConnectPublicConfig {
   readonly clerkCliOAuthClientId: string;
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off - a build-script error thrown outside any Effect runtime.
 export class DesktopConnectPublicConfigError extends Error {
   override readonly name = "DesktopConnectPublicConfigError";
   readonly reason: "missing" | "invalid-relay-url" | "invalid-clerk-publishable-key";

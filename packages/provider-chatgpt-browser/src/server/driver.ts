@@ -10,6 +10,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import * as DateTime from "effect/DateTime";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -22,7 +23,6 @@ import { ChatGptBrowserOperationStore } from "./operationRecovery.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
-import * as Crypto from "effect/Crypto";
 
 const decodeSettings = Schema.decodeSync(ChatGptBrowserSettings);
 const MAINTENANCE = makeManualOnlyProviderMaintenanceCapabilities({
@@ -44,6 +44,7 @@ const makeUnsupportedTextGeneration = (): ProviderTextGeneration => {
     generateBranchName: () => unsupported("generateBranchName"),
     generateThreadTitle: () => unsupported("generateThreadTitle"),
     generateReviewGuide: () => unsupported("generateReviewGuide"),
+    generateTranscriptionPostProcessing: () => unsupported("generateTranscriptionPostProcessing"),
   };
 };
 
@@ -52,7 +53,7 @@ export type ChatGptBrowserDriverEnv =
   | ChatGptBrowserOperationStore
   | IdAllocator.IdAllocatorV2
   | ProviderHost.ProviderHost
-  | Crypto.Crypto;
+  | SecureRandom.SecureRandom;
 
 export const ChatGptBrowserDriver: ProviderDriver<ChatGptBrowserSettings, ChatGptBrowserDriverEnv> =
   {

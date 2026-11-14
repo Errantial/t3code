@@ -4,7 +4,7 @@ import { CHATGPT_BROWSER_PROVIDER_OPERATION_CONCURRENCY } from "@t3tools/provide
 import { ChatGptBrowserHostError } from "@t3tools/provider-core/server/chatgptBrowserProviderV1";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -29,10 +29,6 @@ const hostIdentity = {
   providerReleaseVersion: "native-test",
   extensionVersion: "2.1.39.1",
 };
-const testCrypto = Crypto.make({
-  randomBytes: (size) => new Uint8Array(size),
-  digest: (_algorithm, data) => Effect.succeed(data),
-});
 
 const layerForStatus = (
   status: Effect.Effect<ChatGptBrowserHostStatus, ChatGptBrowserHostError>,
@@ -62,7 +58,7 @@ const layerForStatus = (
     ),
     IdAllocator.layer,
     layerMemoryOperationStore,
-    Layer.succeed(Crypto.Crypto, testCrypto),
+    SecureRandom.layerWebCrypto,
     Layer.succeed(ChatGptBrowserHost, {
       readiness: status.pipe(Effect.map((value) => value.identity)),
       status,

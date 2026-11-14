@@ -12,7 +12,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as Path from "effect/Path";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 
 const instructionTarget = Schema.Struct({
@@ -73,7 +73,7 @@ const base = {
     PeerForwarding.PeerForwarding,
     ServerConfig.ServerConfig,
     Path.Path,
-    Crypto.Crypto,
+    SecureRandom.SecureRandom,
     ThreadManagement.ThreadManagementService,
   ],
 };

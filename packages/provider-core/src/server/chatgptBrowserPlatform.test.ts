@@ -123,7 +123,7 @@ const makeRuntime = (input?: {
 
 const withTempRoot = <A, E>(use: (root: string) => Effect.Effect<A, E>) =>
   Effect.acquireUseRelease(
-    Effect.tryPromise(() =>
+    Effect.promise(() =>
       NodeFS.promises.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-browser-platform-")),
     ),
     use,
@@ -232,7 +232,7 @@ describe("Windows ChatGPT browser platform", () => {
           });
           const secretPath = NodePath.join(root, "secrets", "browser-pairing.bin");
           const encodedSecretPath = Buffer.from(secretPath, "utf8").toString("base64");
-          const json = yield* Effect.tryPromise(
+          const json = yield* Effect.promise(
             () =>
               new Promise<string>((resolve, reject) => {
                 const script = String.raw`

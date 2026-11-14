@@ -119,7 +119,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         });
       const { task, threadId } = yield* scheduler
         .runNow({ id: input.taskId })
-        .pipe(Effect.mapError(unavailable));
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+          ),
+        );
       const scope = yield* McpInvocationContext.McpInvocationContext;
       return {
         taskId: task.id,
@@ -148,9 +153,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const local = matches.map((match) => ({
         ...match,
         environmentId: scope.environmentId,
-        link: McpInvocationContext.threadLinkFor(scope, match.threadId),
+        link: McpInvocationContext.threadLinkFor(scope, match.threadId, match.title),
       }));
-      if (environments !== "all") return { matches: local };
+      const currentThreadId = scope.thread?.threadId ?? null;
+      if (environments !== "all") return { currentThreadId, matches: local };
 
       const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
       if (Option.isNone(forwarding))
@@ -184,6 +190,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         { concurrency: 4 },
       );
       return {
+        currentThreadId,
         matches: [...local, ...reports.flatMap((report) => report.matches)],
         environments: [
           {
@@ -358,7 +365,19 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     (input) => input.action === "list" || input.action === "read",
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { projection } = yield* readThread(input.threadId, ["runs", "messages"]);
+        const { threads, projection: queued } = yield* readThread(
+          input.threadId,
+          ["runs"],
+          "read",
+          { runStatuses: ["queued"] },
+        );
+        const messages = yield* threads
+          .getMessagesById(
+            queued.thread.id,
+            queued.runs.map((run) => run.userMessageId),
+          )
+          .pipe(Effect.mapError(unavailable));
+        const projection = { runs: queued.runs, messages: [...messages.values()] };
         if (input.action === "list") {
           const runs = queuedRunsInDeliveryOrder(projection);
           const cursor = input.cursor ?? 0;

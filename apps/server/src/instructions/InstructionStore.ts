@@ -92,6 +92,7 @@ const DEFAULT_PATHS: Record<
   cursor: { global: ".cursor/AGENTS.md", project: "AGENTS.md" },
 };
 
+// @effect-diagnostics-next-line extendsNativeError:off - matched with instanceof by its callers.
 export class InstructionConflictError extends Error {
   readonly id: string;
   readonly expectedRevision: number;
@@ -107,6 +108,7 @@ export class InstructionConflictError extends Error {
   }
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off - matched with instanceof by its callers.
 export class InstructionNotFoundError extends Error {
   readonly id: string;
 

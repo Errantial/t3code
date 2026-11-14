@@ -24,6 +24,7 @@ export interface ProviderMcpPublication {
 }
 
 /** @public The relay's published conflict error; it appears in `ProviderMcpRelayShape`. */
+// @effect-diagnostics-next-line preferSchemaTaggedError:off - an in-process error, never serialized.
 export class ProviderMcpPublicationConflict extends Data.TaggedError(
   "ProviderMcpPublicationConflict",
 )<{

@@ -8,7 +8,11 @@ import type {
   SidebarProjectGroupingMode,
   UnifiedSettings,
 } from "@t3tools/contracts";
-import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_UNIFIED_SETTINGS,
+  MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+} from "@t3tools/contracts/settings";
 import {
   getBackgroundActivityBaseProfile,
   normalizeBackgroundActivitySettings,
@@ -272,6 +276,76 @@ export function backgroundActivityOverrideSettings(
   };
 }
 
+/**
+ * Saving a shorter age settles threads at once, so typing stays in `draft` until the edit is
+ * finished. `pending` is the submission in flight; `saved` is the only value a draft falls back to.
+ */
+export interface AutoSettleDaysField {
+  readonly saved: number;
+  readonly draft: string;
+  readonly dirty: boolean;
+  readonly pending: number | null;
+  readonly revision: number;
+}
+
+export function autoSettleDaysField(saved: number): AutoSettleDaysField {
+  return { saved, draft: String(saved), dirty: false, pending: null, revision: 0 };
+}
+
+export function syncAutoSettleDaysField(
+  field: AutoSettleDaysField,
+  saved: number,
+): AutoSettleDaysField {
+  // An earlier save can be confirmed while a later one is still in flight.
+  const pending = field.pending === saved ? null : field.pending;
+  if (field.saved === saved && pending === field.pending) return field;
+  return {
+    ...field,
+    saved,
+    pending,
+    draft: field.dirty ? field.draft : String(pending ?? saved),
+  };
+}
+
+export function editAutoSettleDaysField(
+  field: AutoSettleDaysField,
+  draft: string,
+): AutoSettleDaysField {
+  return { ...field, draft, dirty: true };
+}
+
+export function cancelAutoSettleDaysField(field: AutoSettleDaysField): AutoSettleDaysField {
+  return { ...field, draft: String(field.pending ?? field.saved), dirty: false };
+}
+
+export function commitAutoSettleDaysField(field: AutoSettleDaysField): {
+  readonly field: AutoSettleDaysField;
+  readonly submit: number | null;
+} {
+  const current = field.pending ?? field.saved;
+  const days = field.draft.trim() === "" ? Number.NaN : Number(field.draft);
+  if (
+    !Number.isInteger(days) ||
+    days < MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS ||
+    days > MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS
+  ) {
+    return { field: { ...field, draft: String(current), dirty: false }, submit: null };
+  }
+  const settled = { ...field, draft: String(days), dirty: false };
+  // An edit ending on the saved value is sent again: a save can land on the shown environment
+  // and fail on another, and retyping the number is how it is retried.
+  if (!field.dirty || days === field.pending) return { field: settled, submit: null };
+  return { field: { ...settled, pending: days, revision: field.revision + 1 }, submit: days };
+}
+
+export function failAutoSettleDaysField(
+  field: AutoSettleDaysField,
+  revision: number,
+): AutoSettleDaysField {
+  if (field.revision !== revision) return field;
+  return { ...field, pending: null, draft: field.dirty ? field.draft : String(field.saved) };
+}
+
 /** The settings restored by "Restore defaults" on the general settings panel. */
 export function restoredUnifiedSettingsPatch(): Partial<UnifiedSettings> {
   return {
@@ -280,6 +354,7 @@ export function restoredUnifiedSettingsPatch(): Partial<UnifiedSettings> {
     chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
     effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay,
     mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
+    language: DEFAULT_UNIFIED_SETTINGS.language,
     timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
     notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
     inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
@@ -293,7 +368,9 @@ export function restoredUnifiedSettingsPatch(): Partial<UnifiedSettings> {
     composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
     sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
     followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
-    contextWindowMeterEnabled: DEFAULT_UNIFIED_SETTINGS.contextWindowMeterEnabled,
+    toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
+    screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
+    screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
     environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
     glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
     panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
@@ -311,12 +388,14 @@ export function restoredUnifiedSettingsPatch(): Partial<UnifiedSettings> {
     enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
     continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
     backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
+    keepAwakeWhileAgentsWork: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork,
     backgroundActivityProfile: DEFAULT_UNIFIED_SETTINGS.backgroundActivityProfile,
     automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
     providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
     defaultThreadEnvMode: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
     newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
     addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
+    ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
     confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
     confirmThreadDelete: DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete,
     confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
