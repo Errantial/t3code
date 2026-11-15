@@ -82,6 +82,8 @@ const management = Layer.unwrap(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     return Layer.mock(ThreadManagementService.ThreadManagementService)({
       ensureLegacyTranscript: () => Effect.void,
+      // The route resolves MCP aliases first; every id in this fixture is exact.
+      getThreadShell: (id) => Effect.succeed({ id, deletedAt: null } as never),
       getThreadSnapshot: (id) => projections.getThreadSnapshot(id).pipe(Effect.orDie),
       getThreadSnapshotWindow: (id, options) =>
         projections.getThreadSnapshotWindow(id, options).pipe(Effect.orDie),

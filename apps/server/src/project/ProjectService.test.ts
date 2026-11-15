@@ -375,7 +375,7 @@ it.layer(layerTest)("ProjectService", (it) => {
           environmentRoots: { [environmentId]: "relative/root" },
         }),
       );
-      assert.strictEqual(rejected._tag, "ProjectOperationError");
+      assert.strictEqual(rejected._tag, "ProjectInvalidError");
     }),
   );
 

@@ -833,6 +833,10 @@ function makeLocalCommandHarness(input: {
   const ensureFallback = fallbackEnsureThread;
   const resumeFallbackSession = {
     driver: providerThread.driver,
+    // Defined below; the turn start reads its capabilities when a turn begins.
+    get providerSession() {
+      return providerSession;
+    },
     resumeThread: resumeFallback,
     ensureThread: fallbackEnsureThread,
   };

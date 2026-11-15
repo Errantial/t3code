@@ -225,6 +225,7 @@ it.effect(
       assert.equal(committed.length, 0);
       assert.equal(cancelUnsettled.length, 1);
       assert.deepEqual(cancelUnsettled[0]?.effectTypes, [
+        "provider-session.apply-model-selection",
         "provider-turn.start",
         "provider-turn.interrupt",
         "provider-turn.steer",

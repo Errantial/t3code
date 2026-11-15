@@ -1609,7 +1609,7 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.live("keeps usage unavailable for undeclared agents even when they report usage", () =>
+  it.live("reports per-turn usage for undeclared agents that return it", () =>
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make("acp-test-usage-undeclared");
       const threadId = ThreadId.make("thread-acp-usage-undeclared");
@@ -1665,13 +1665,19 @@ describe("AcpAdapterV2", () => {
           (event) =>
             event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
         );
-        // Usage semantics are unverified for an undeclared agent, so its
-        // counters are never trusted, on any turn.
+        // The fork reports the counters an undeclared agent returns, so the tokens/sec
+        // readout works for ACP agents that never declared per-turn usage.
         assert.deepEqual(
           completed?.type === "provider_turn.updated"
             ? completed.providerTurn.turnTokenUsage
             : null,
-          { usageScope: "main_agent", usageStatus: "unavailable", hasSubagents: false },
+          {
+            usageScope: "main_agent",
+            usageStatus: "complete",
+            inputTokens: 60,
+            outputTokens: 15,
+            hasSubagents: false,
+          },
         );
       }
     }).pipe(Effect.provide(layerTest)),
