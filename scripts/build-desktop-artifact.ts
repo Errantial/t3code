@@ -3841,7 +3841,14 @@ export const validateWindowsPackagedPayload = Effect.fn(
   }
 
   const totalFileCount = yield* countPayloadFiles(packagedAppDir);
-  const fileCount = totalFileCount - chatGptBrowserFileCount;
+  // The prepared server compile cache is generated output, bounded by the bundle it caches.
+  const compileCacheDir = path.join(resourcesDir, "server-compile-cache");
+  const compileCacheFileCount = (yield* fs
+    .exists(compileCacheDir)
+    .pipe(Effect.orElseSucceed(() => false)))
+    ? yield* countPayloadFiles(compileCacheDir)
+    : 0;
+  const fileCount = totalFileCount - chatGptBrowserFileCount - compileCacheFileCount;
   if (fileCount > fileLimit) {
     return yield* new WindowsPackagedPayloadValidationError({
       reason: "file-limit-exceeded",
@@ -3915,24 +3922,24 @@ export class LinuxPackagedAppMissingError extends Schema.TaggedError<LinuxPackag
   }
 }
 
-export const validateLinuxPackagedBundle = Effect.fn(
-  "desktopArtifact.validateLinuxPackagedBundle",
-)(function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const asarPaths = (yield* fs.readDirectory(input.stageDistDir))
-    .filter((entry) => entry.startsWith("linux") && entry.endsWith("-unpacked"))
-    .map((entry) => path.join(input.stageDistDir, entry, "resources/app.asar"));
-  if (asarPaths.length === 0) {
-    return yield* new LinuxPackagedAppMissingError({ stageDistDir: input.stageDistDir });
-  }
-  for (const asarPath of asarPaths) {
-    yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
-  }
-  yield* Effect.log(
-    `[desktop-artifact] Validated Linux payload (${String(asarPaths.length)} app bundle(s)).`,
-  );
-});
+export const validateLinuxPackagedBundle = Effect.fn("desktopArtifact.validateLinuxPackagedBundle")(
+  function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const asarPaths = (yield* fs.readDirectory(input.stageDistDir))
+      .filter((entry) => entry.startsWith("linux") && entry.endsWith("-unpacked"))
+      .map((entry) => path.join(input.stageDistDir, entry, "resources/app.asar"));
+    if (asarPaths.length === 0) {
+      return yield* new LinuxPackagedAppMissingError({ stageDistDir: input.stageDistDir });
+    }
+    for (const asarPath of asarPaths) {
+      yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
+    }
+    yield* Effect.log(
+      `[desktop-artifact] Validated Linux payload (${String(asarPaths.length)} app bundle(s)).`,
+    );
+  },
+);
 
 const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(function* (
   options: ResolvedBuildOptions,
