@@ -162,47 +162,50 @@ describe("Windows ChatGPT browser platform", () => {
     ).toBe(false);
   });
 
-  it.effect("uses deterministic managed paths and principal-only secret operations", () =>
-    withTempRoot((root) =>
-      Effect.gen(function* () {
-        const fixture = makeRuntime();
-        const platform = makeWindowsChatGptBrowserPlatform({
-          rootDirectory: root,
-          runtime: fixture.runtime,
-        });
-        const paths = yield* platform.paths;
-        expect(paths.profileDirectory).toBe(
-          NodePath.win32.join(NodePath.win32.resolve(root), "profile"),
-        );
-        expect(paths.extensionRoot).toBe(
-          NodePath.win32.join(NodePath.win32.resolve(root), "extension"),
-        );
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- the Windows platform writes Windows paths, which a POSIX host would create as stray files
+  it.effect.skipIf(process.platform !== "win32")(
+    "uses deterministic managed paths and principal-only secret operations",
+    () =>
+      withTempRoot((root) =>
+        Effect.gen(function* () {
+          const fixture = makeRuntime();
+          const platform = makeWindowsChatGptBrowserPlatform({
+            rootDirectory: root,
+            runtime: fixture.runtime,
+          });
+          const paths = yield* platform.paths;
+          expect(paths.profileDirectory).toBe(
+            NodePath.win32.join(NodePath.win32.resolve(root), "profile"),
+          );
+          expect(paths.extensionRoot).toBe(
+            NodePath.win32.join(NodePath.win32.resolve(root), "extension"),
+          );
 
-        const first = new TextEncoder().encode("first");
-        const second = new TextEncoder().encode("second");
-        yield* platform.writeSecret({ key: "browser-pairing", value: first });
-        expect(new TextDecoder().decode((yield* platform.readSecret("browser-pairing"))!)).toBe(
-          "first",
-        );
-        yield* platform.writeSecret({ key: "browser-pairing", value: second });
-        expect(new TextDecoder().decode((yield* platform.readSecret("browser-pairing"))!)).toBe(
-          "second",
-        );
-        yield* platform.deleteSecret("browser-pairing");
-        expect(yield* platform.readSecret("browser-pairing")).toBeNull();
+          const first = new TextEncoder().encode("first");
+          const second = new TextEncoder().encode("second");
+          yield* platform.writeSecret({ key: "browser-pairing", value: first });
+          expect(new TextDecoder().decode((yield* platform.readSecret("browser-pairing"))!)).toBe(
+            "first",
+          );
+          yield* platform.writeSecret({ key: "browser-pairing", value: second });
+          expect(new TextDecoder().decode((yield* platform.readSecret("browser-pairing"))!)).toBe(
+            "second",
+          );
+          yield* platform.deleteSecret("browser-pairing");
+          expect(yield* platform.readSecret("browser-pairing")).toBeNull();
 
-        const powershellCalls = fixture.commands.filter((entry) =>
-          entry.command.toLowerCase().endsWith("powershell.exe"),
-        );
-        expect(powershellCalls.length).toBeGreaterThanOrEqual(3);
-        expect(
-          powershellCalls.some((entry) => entry.args.at(-1)?.includes("$kind = 'directory'")),
-        ).toBe(true);
-        expect(
-          powershellCalls.filter((entry) => entry.args.at(-1)?.includes("$kind = 'file'")),
-        ).toHaveLength(2);
-      }),
-    ),
+          const powershellCalls = fixture.commands.filter((entry) =>
+            entry.command.toLowerCase().endsWith("powershell.exe"),
+          );
+          expect(powershellCalls.length).toBeGreaterThanOrEqual(3);
+          expect(
+            powershellCalls.some((entry) => entry.args.at(-1)?.includes("$kind = 'directory'")),
+          ).toBe(true);
+          expect(
+            powershellCalls.filter((entry) => entry.args.at(-1)?.includes("$kind = 'file'")),
+          ).toHaveLength(2);
+        }),
+      ),
   );
 
   it.effect("rejects secret path traversal", () =>
