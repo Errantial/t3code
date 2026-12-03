@@ -96,6 +96,72 @@ const handlers = {
       return { title: input.title, launched, failed } satisfies OrchestratorMcpCreateSwarmResult;
     }),
   ),
+  swarm_status: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const { threads, caller } = yield* readCaller();
+      const threadId = input.threadId ?? caller?.id;
+      if (threadId === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "target_required",
+          message: "Pass threadId: this client is not running inside a T3 thread.",
+        });
+      }
+      const { subagents } = yield* threads
+        .getThreadRecords(threadId, ["subagents"])
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+          ),
+        );
+      return {
+        threadId,
+        members: subagents
+          .filter((member) => member.origin === "app_owned")
+          .map((member) => ({
+            taskId: member.id,
+            title: member.title,
+            status: member.status,
+            childThreadId: member.childThreadId,
+            providerInstanceId: member.providerInstanceId,
+            model: member.model,
+          })),
+      };
+    }),
+  ),
+  swarm_cancel: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { threads, caller } = yield* readCaller();
+      const threadId = input.threadId ?? caller?.id;
+      if (threadId === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "target_required",
+          message: "Pass threadId: this client is not running inside a T3 thread.",
+        });
+      }
+      const { subagents } = yield* threads
+        .getThreadRecords(threadId, ["subagents"])
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+          ),
+        );
+      const wanted = input.taskIds === undefined ? undefined : new Set(input.taskIds);
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const candidates = subagents.filter(
+        (member) =>
+          member.origin === "app_owned" &&
+          (wanted === undefined || wanted.has(member.id)) &&
+          (member.status === "running" || member.status === "pending"),
+      );
+      for (const member of candidates) {
+        yield* service.cancelTask(scope, { taskId: member.id });
+      }
+      return { threadId, cancelled: candidates.map((member) => member.id) };
+    }),
+  ),
   task_status: McpToolAccess.actsAsCaller(({ taskId }) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

@@ -27,6 +27,9 @@ import {
   OrchestratorMcpScheduleTaskResult,
   OrchestratorMcpTaskCancelInput,
   OrchestratorMcpTaskCancelResult,
+  NodeId,
+  ProviderInstanceId,
+  ThreadId,
   OrchestratorMcpTaskStatusInput,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
@@ -242,6 +245,47 @@ const CreateSwarmTool = Tool.make("create_swarm", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const SwarmStatusTool = Tool.make("swarm_status", {
+  description:
+    "List this thread's app-owned swarm members with status, child thread, link, provider and model. Omit `threadId` for this thread.",
+  parameters: Schema.Struct({ threadId: Schema.optional(ThreadId) }),
+  success: Schema.Struct({
+    threadId: ThreadId,
+    members: Schema.Array(
+      Schema.Struct({
+        taskId: NodeId,
+        title: Schema.NullOr(Schema.String),
+        status: Schema.String,
+        childThreadId: Schema.NullOr(ThreadId),
+        providerInstanceId: ProviderInstanceId,
+        model: Schema.NullOr(Schema.String),
+      }),
+    ),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List swarm members")
+  .annotate(Tool.Readonly, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const SwarmCancelTool = Tool.make("swarm_cancel", {
+  description:
+    "Cancel every running app-owned swarm member in this thread. Optional `keys` limits it to those member task ids.",
+  parameters: Schema.Struct({
+    threadId: Schema.optional(ThreadId),
+    taskIds: Schema.optional(Schema.Array(NodeId)),
+  }),
+  success: Schema.Struct({ threadId: ThreadId, cancelled: Schema.Array(NodeId) }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Cancel a swarm")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
     "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Project, branch, and worktree inherit.",
@@ -401,6 +445,8 @@ export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
   CreateSwarmTool,
+  SwarmStatusTool,
+  SwarmCancelTool,
   TaskStatusTool,
   TaskCancelTool,
   WorkflowStopTool,
