@@ -526,6 +526,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta folders project tree classic sidebar")],
   },
   {
+    id: "pinned-threads-on-top",
+    title: msg("Pinned threads on top"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta pin pinned section activity order sidebar")],
+  },
+  {
     id: "boring-sidebar-multiline",
     title: msg("Two-line folder rows"),
     to: "/settings/labs",

@@ -39,6 +39,7 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
         <BoringSidebarRow />
+        <PinnedThreadsOnTopRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <LinkedEnvironmentsRow />
@@ -50,6 +51,29 @@ export function LabsSettingsPanel() {
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function PinnedThreadsOnTopRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("pinned-threads-on-top")}
+      devicePreference
+      description={gt`Show pinned threads in their own section. Off keeps them in activity order; pinning still stops auto-settle.`}
+      control={
+        <Switch
+          checked={settings.sidebarPinnedThreadsOnTop}
+          onCheckedChange={(checked) =>
+            updateSettings({ sidebarPinnedThreadsOnTop: Boolean(checked) })
+          }
+          aria-label={gt`Pinned threads on top`}
+        />
+      }
+    />
   );
 }
 
