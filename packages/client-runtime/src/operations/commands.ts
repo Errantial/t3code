@@ -35,6 +35,7 @@ import {
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
@@ -634,6 +635,31 @@ export const settleThread = Effect.fn("EnvironmentCommands.settleThread")(functi
   input: SettleThreadInput,
 ) {
   return yield* simpleThreadCommand("thread.settle", input);
+});
+
+export type SaveThreadInput = ThreadCommandInput;
+export type UnsaveThreadInput = ThreadCommandInput;
+
+export const saveThread = Effect.fn("EnvironmentCommands.saveThread")(function* (
+  input: SaveThreadInput,
+) {
+  return yield* dispatch({
+    type: "thread.metadata.update",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    savedAt: DateTime.formatIso(yield* DateTime.now),
+  });
+});
+
+export const unsaveThread = Effect.fn("EnvironmentCommands.unsaveThread")(function* (
+  input: UnsaveThreadInput,
+) {
+  return yield* dispatch({
+    type: "thread.metadata.update",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    savedAt: null,
+  });
 });
 
 export const pinThread = Effect.fn("EnvironmentCommands.pinThread")(function* (

@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { BookmarkIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -29,6 +29,8 @@ export interface SidebarThreadHeaderProps {
   searchResultCount: number;
   activeSearchResultIndex: number;
   onClearSearch: () => void;
+  savedOnly: boolean;
+  onToggleSaved: () => void;
 }
 
 export function SidebarThreadHeader({
@@ -47,6 +49,8 @@ export function SidebarThreadHeader({
   searchResultCount,
   activeSearchResultIndex,
   onClearSearch,
+  savedOnly,
+  onToggleSaved,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const resultsVisible = isSearching && searchResultCount > 0;
@@ -97,6 +101,13 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
+        <SidebarHeaderIconButton
+          label={savedOnly ? gt`Show all threads` : gt`Saved threads`}
+          aria-pressed={savedOnly}
+          onClick={onToggleSaved}
+        >
+          <BookmarkIcon />
+        </SidebarHeaderIconButton>
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}

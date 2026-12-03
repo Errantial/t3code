@@ -612,6 +612,12 @@ export interface ProviderAdapterV2TurnInput {
     /** ISO time the note was last set, so a resent note reads as earlier state, not news. */
     readonly updatedAt?: string;
   }>;
+  /** Ordered, budgeted context for this turn only; adapters decide where it rides. */
+  readonly turnContext?: ReadonlyArray<{
+    readonly key: string;
+    readonly trust: "trusted" | "untrusted";
+    readonly text: string;
+  }>;
 }
 
 export type ProviderAdapterV2ResumeTurnInput = Omit<

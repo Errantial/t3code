@@ -93,7 +93,7 @@ const DEFAULT_PATHS: Record<
 };
 
 // @effect-diagnostics-next-line extendsNativeError:off - matched with instanceof by its callers.
-class InstructionConflictError extends Error {
+export class InstructionConflictError extends Error {
   readonly id: string;
   readonly expectedRevision: number;
   readonly currentRevision: number;
@@ -109,7 +109,7 @@ class InstructionConflictError extends Error {
 }
 
 // @effect-diagnostics-next-line extendsNativeError:off - matched with instanceof by its callers.
-class InstructionNotFoundError extends Error {
+export class InstructionNotFoundError extends Error {
   readonly id: string;
 
   constructor(id: string) {

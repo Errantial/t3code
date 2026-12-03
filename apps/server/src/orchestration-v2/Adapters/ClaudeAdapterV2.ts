@@ -3644,6 +3644,28 @@ const withClaudeAppContext = (
   };
 };
 
+const withClaudeTurnContext = (
+  message: SDKUserMessage,
+  entries: ProviderAdapter.ProviderAdapterV2TurnInput["turnContext"],
+): SDKUserMessage => {
+  if (entries === undefined || entries.length === 0) return message;
+  const content = message.message.content;
+  const blocks = entries.map((entry) => ({
+    type: "text" as const,
+    text: `<t3_turn_context key="${entry.key}" trust="${entry.trust}">\n${entry.text}\n</t3_turn_context>`,
+  }));
+  return {
+    ...message,
+    message: {
+      ...message.message,
+      content: [
+        ...blocks,
+        ...(typeof content === "string" ? [{ type: "text" as const, text: content }] : content),
+      ],
+    },
+  };
+};
+
 const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input: {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
@@ -14982,10 +15004,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       uuid: promptUuid,
                     }).pipe(
                       Effect.map((message) => {
-                        const withContext = withClaudeAppContext(
-                          message,
-                          unseenClaudeAppContext(appContext, delivered),
-                          pdfReservation,
+                        const withContext = withClaudeTurnContext(
+                          withClaudeAppContext(
+                            message,
+                            unseenClaudeAppContext(appContext, delivered),
+                            pdfReservation,
+                          ),
+                          turnInput.turnContext,
                         );
                         appContextSent = withContext !== message;
                         return withContext;

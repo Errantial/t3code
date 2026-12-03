@@ -42,6 +42,8 @@ import * as Stream from "effect/Stream";
 
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
+import * as InstructionService from "../instructions/InstructionService.ts";
+import { truncateTurnContextText } from "@t3tools/provider-core/server/turnContext";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CheckpointService from "./CheckpointService.ts";
@@ -2288,6 +2290,21 @@ export const layer: Layer.Layer<
           mcpAppModelContext,
           input.run.threadId,
         );
+        const turnContext = yield* Effect.gen(function* () {
+          const instructions = yield* Effect.serviceOption(InstructionService.InstructionService);
+          if (instructions._tag === "None") return [];
+          const files = yield* Effect.sync(() =>
+            instructions.value.store.threadInstructionFiles(input.run.threadId),
+          );
+          if (files.length === 0) return [];
+          const text = truncateTurnContextText(
+            files.map((file) => `## ${file.title}\n${file.content}`).join("\n\n"),
+            32 * 1024,
+          );
+          return text.length === 0
+            ? []
+            : [{ key: "thread_instructions", trust: "trusted" as const, text }];
+        }).pipe(Effect.orElseSucceed(() => []));
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2309,6 +2326,7 @@ export const layer: Layer.Layer<
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
           ...(appContext.length === 0 ? {} : { appContext }),
+          ...(turnContext.length === 0 ? {} : { turnContext }),
         };
         // Check after the context read: ingestion can settle the run while
         // it awaits. A failed ownership read fails the start below.

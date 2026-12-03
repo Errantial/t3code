@@ -8191,6 +8191,8 @@
   "2d8ddf92810b7fc5": "Pin thread",
   "f3d6329e49155a25": "Un-settle thread",
   "62430a10261a50af": "Settle thread",
+  "5a512a795835d22f": "Remove from Saved",
+  "fb4c68448474dc0f": "Save thread",
   "b4ed06cfd051c3f4": "Wake thread",
   "05c1a270adf3cba8": "Snooze",
   "8b6b79702f5776bd": "Rename thread",
@@ -20639,6 +20641,8 @@
   "3cef7762c22f5fb1": "Dismiss until provider status changes",
   "689aaab6a2ebc383": ["New thread (", ["shortcut"], ")"],
   "fb3e47fd490abb12": "Clear thread search",
+  "9d86aa16167ae06e": "Show all threads",
+  "5f522707af487118": "Saved threads",
   "dc86c8aff6df73a3": ["New thread in current project: Shift+click (", ["shortcut"], ")"],
   "632c589328065f7f": "New thread in current project: Shift+click",
   "d2332b6459392f0d": [
