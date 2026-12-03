@@ -13,6 +13,7 @@ import { Tool, Toolkit } from "effect/ai";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as InstructionService from "../../../instructions/InstructionService.ts";
+import type { InstructionStore } from "../../../instructions/InstructionStore.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 
 const instructionTarget = Schema.Struct({
@@ -213,9 +214,10 @@ export const InstructionToolkit = Toolkit.make(
   MaterializeTool,
 );
 
-const store = Effect.gen(function* () {
-  return (yield* InstructionService.InstructionService).store;
-});
+const store: Effect.Effect<InstructionStore, never, InstructionService.InstructionService> =
+  Effect.gen(function* () {
+    return (yield* InstructionService.InstructionService).store;
+  });
 
 const failure = (error: unknown) =>
   new OrchestratorMcpFailure({

@@ -49,6 +49,7 @@ import {
   InstructionConflictError,
   InstructionNotFoundError,
   InstructionStore,
+  instructionStoreFor,
 } from "./instructions/InstructionStore.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
@@ -857,14 +858,6 @@ export const layerStaticAndDevRoute = Layer.unwrap(
   ),
 );
 
-// Instruction library: global/project files, sync targets, profiles and per-thread attachments.
-// Stored under T3CODE_HOME/instructions so the fleet sync script can mirror it between machines.
-const instructionStore = Effect.gen(function* () {
-  const config = yield* ServerConfig.ServerConfig;
-  const path = yield* Path.Path;
-  return new InstructionStore(path.join(config.baseDir, "instructions"));
-});
-
 function instructionErrorResponse(error: unknown): HttpServerResponse.HttpServerResponse {
   if (error instanceof InstructionConflictError) {
     return HttpServerResponse.jsonUnsafe(
@@ -883,6 +876,12 @@ function instructionErrorResponse(error: unknown): HttpServerResponse.HttpServer
     { status: 400 },
   );
 }
+
+const instructionStore = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
+  const path = yield* Path.Path;
+  return instructionStoreFor(path.join(config.baseDir, "instructions"));
+});
 
 export const layerInstructionGetRoute = HttpRouter.add(
   "GET",

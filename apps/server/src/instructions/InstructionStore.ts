@@ -439,3 +439,15 @@ export class InstructionStore {
     });
   }
 }
+
+const storesByRoot = new Map<string, InstructionStore>();
+
+/** One store per root, so HTTP, MCP and turn delivery see the same cached index. */
+export const instructionStoreFor = (root: string): InstructionStore => {
+  let store = storesByRoot.get(root);
+  if (store === undefined) {
+    store = new InstructionStore(root);
+    storesByRoot.set(root, store);
+  }
+  return store;
+};

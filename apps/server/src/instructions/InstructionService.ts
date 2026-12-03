@@ -4,7 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
-import { InstructionStore } from "./InstructionStore.ts";
+import { type InstructionStore, instructionStoreFor } from "./InstructionStore.ts";
 
 export class InstructionService extends Context.Service<
   InstructionService,
@@ -17,7 +17,7 @@ export const layer = Layer.effect(
     const config = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
     return InstructionService.of({
-      store: new InstructionStore(path.join(config.baseDir, "instructions")),
+      store: instructionStoreFor(path.join(config.baseDir, "instructions")),
     });
   }),
 );

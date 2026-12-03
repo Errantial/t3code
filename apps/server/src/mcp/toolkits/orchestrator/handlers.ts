@@ -17,6 +17,8 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
+let swarmRequestCounter = 0;
+
 const handlers = {
   orchestrator_capabilities: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
@@ -46,7 +48,8 @@ const handlers = {
         }
         keys.add(member.key);
       }
-      const requestId = input.clientRequestId ?? `${scope.requestNamespace}:swarm`;
+      const requestId =
+        input.clientRequestId ?? `swarm:${scope.requestNamespace}:${++swarmRequestCounter}`;
       const outcomes = yield* Effect.forEach(
         input.members,
         (member, index) =>

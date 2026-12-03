@@ -742,6 +742,7 @@ export const layer: Layer.Layer<
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const instructions = yield* Effect.serviceOption(InstructionService.InstructionService);
 
     const writeFinalRunEvents = Effect.fn("RunExecutionService.writeFinalRunEvents")(
       function* (input: {
@@ -2291,7 +2292,6 @@ export const layer: Layer.Layer<
           input.run.threadId,
         );
         const turnContext = yield* Effect.gen(function* () {
-          const instructions = yield* Effect.serviceOption(InstructionService.InstructionService);
           if (instructions._tag === "None") return [];
           const files = yield* Effect.sync(() =>
             instructions.value.store.threadInstructionFiles(input.run.threadId),
