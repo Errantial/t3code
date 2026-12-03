@@ -582,6 +582,7 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarPinnedThreadsOnTop: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  threadTokenRateEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
   ),
@@ -2233,6 +2234,7 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarRowLayout: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
   sidebarWorkingShelfEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarPinnedThreadsOnTop: Schema.optionalKey(Schema.Boolean),
+  threadTokenRateEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
   sidebarProjectGroupingOverrides: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),

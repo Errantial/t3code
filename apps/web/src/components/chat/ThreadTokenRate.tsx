@@ -5,13 +5,16 @@ import { deriveTokenThroughput, formatTokensPerSecond } from "~/lib/tokenThrough
 import { useQuietThreadProjection } from "../../state/entities";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useThreadTokenRatePreference } from "./threadTokenRatePreference";
+import { useClientSettings } from "../../hooks/useSettings";
 
 /**
  * Everything the tokens/sec feature needs from a thread ref: the opt-out, and the
  * last finished turn's rate read straight from the thread projection.
  */
 function useThreadTokenRate(threadRef: ScopedThreadRef | null | undefined) {
-  const { enabled, setEnabled } = useThreadTokenRatePreference(threadRef ?? null);
+  const globallyEnabled = useClientSettings((s) => s.threadTokenRateEnabled);
+  const { enabled: threadEnabled, setEnabled } = useThreadTokenRatePreference(threadRef ?? null);
+  const enabled = globallyEnabled && threadEnabled;
   const projection = useQuietThreadProjection(enabled ? (threadRef ?? null) : null)?.projection;
   const providerTurns = projection?.providerTurns;
   const throughput =

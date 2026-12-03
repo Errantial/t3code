@@ -532,6 +532,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta pin pinned section activity order sidebar")],
   },
   {
+    id: "tokens-per-second",
+    title: msg("Show tokens/sec"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta token rate throughput output speed header")],
+  },
+  {
     id: "boring-sidebar-multiline",
     title: msg("Two-line folder rows"),
     to: "/settings/labs",

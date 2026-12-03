@@ -40,6 +40,7 @@ export function LabsSettingsPanel() {
       <SettingsSection id="beta" title={gt`Beta`}>
         <BoringSidebarRow />
         <PinnedThreadsOnTopRow />
+        <TokenRateRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <LinkedEnvironmentsRow />
@@ -51,6 +52,29 @@ export function LabsSettingsPanel() {
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function TokenRateRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("tokens-per-second")}
+      devicePreference
+      description={gt`Show the last finished turn's average output tokens per second in the chat header.`}
+      control={
+        <Switch
+          checked={settings.threadTokenRateEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ threadTokenRateEnabled: Boolean(checked) })
+          }
+          aria-label={gt`Show tokens/sec`}
+        />
+      }
+    />
   );
 }
 
