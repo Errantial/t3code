@@ -358,7 +358,7 @@ const makeLaptop = Effect.gen(function* () {
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         Layer.mock(ProjectService.ProjectService)({
-          getById: () => Effect.succeed(Option.none()),
+          getById: () => Effect.succeedNone,
         }),
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
           resolve: () => Effect.succeed(null),
@@ -983,7 +983,6 @@ it.effect("places a launch by the caller project's repository key", () => {
       environmentId,
       {
         environmentId,
-        projectId: localProjectId,
         title: "Place me",
       },
     );
@@ -1048,7 +1047,6 @@ it.effect("refuses a launch when the caller project has no repository identity",
     const error = yield* forwarding
       .call(scope, ProjectToolkit.tools.t3_thread_launch, environmentId, {
         environmentId,
-        projectId: localProjectId,
         title: "No identity",
       })
       .pipe(Effect.flip);

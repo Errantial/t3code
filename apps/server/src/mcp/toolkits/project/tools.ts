@@ -108,7 +108,7 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
 const ProjectEnvironmentRootsTool = Tool.make("get_project_environment_roots", {
   ...shared,
   description:
-    "Read a project's workspace root on each linked environment. This build stores the mapping; the target checks the path and repository when it uses it.",
+    "Read a project's workspace root on each linked environment. The mapping is stored; a launch resolves a registered project by repository key.",
   parameters: Schema.Struct({ projectId: ProjectId }),
   success: Schema.Struct({
     projectId: ProjectId,
@@ -213,7 +213,8 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     threadId: ThreadId,
     link: Schema.optional(Schema.String),
     projectId: ProjectId,
-    environmentId: EnvironmentId,
+    /** Absent from peers that predate repository placement. */
+    environmentId: Schema.optional(EnvironmentId),
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),

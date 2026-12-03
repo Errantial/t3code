@@ -825,7 +825,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             });
           }
           const link = yield* links.get(input.environmentId).pipe(Effect.mapError(unavailable));
-          if (Option.isNone(link)) {
+          if (input.root !== null && Option.isNone(link)) {
             return yield* new OrchestratorMcpFailure({
               code: "target_unlinked",
               message: "That environment is not linked here. Link it in Connections first.",
@@ -840,13 +840,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               message: "The project was not found.",
             });
           }
-          const roots: Record<string, string> = { ...project.environmentRoots };
-          if (input.root === null) delete roots[input.environmentId];
-          else roots[input.environmentId] = input.root;
           const updated = yield* projects
             .update({
               projectId: input.projectId,
-              environmentRoots: roots,
+              environmentRootsPatch: { [input.environmentId]: input.root },
               commandId: yield* newCommandId(),
             })
             .pipe(Effect.mapError(projectFailure));

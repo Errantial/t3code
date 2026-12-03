@@ -196,8 +196,10 @@ const make = Effect.gen(function* () {
       return input;
     }
     if (input.scratch === true) return input;
-    let projectId = input.projectId;
-    if (projectId === undefined && scope.thread !== undefined) {
+    // An explicit project id names the target's project; do not reinterpret it here.
+    if (input.projectId !== undefined) return input;
+    let projectId: ProjectId | undefined;
+    if (scope.thread !== undefined) {
       const shell = yield* threads
         .getThreadShell(scope.thread.threadId)
         .pipe(Effect.orElseSucceed(() => null));

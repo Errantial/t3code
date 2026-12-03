@@ -223,6 +223,10 @@ export const ProjectUpdatePayload = Schema.Struct({
   title: Schema.optional(TrimmedNonEmptyString),
   workspaceRoot: Schema.optional(TrimmedNonEmptyString),
   environmentRoots: Schema.optional(Schema.Record(EnvironmentId, TrimmedNonEmptyString)),
+  /** Applies one environment at a time; null clears that entry. */
+  environmentRootsPatch: Schema.optional(
+    Schema.Record(EnvironmentId, Schema.NullOr(TrimmedNonEmptyString)),
+  ),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   autoPull: Schema.optional(Schema.Boolean),
   projectIcon: Schema.optional(Schema.NullOr(ProjectIconOverride)),

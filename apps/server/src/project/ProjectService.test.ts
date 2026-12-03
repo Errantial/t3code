@@ -364,6 +364,48 @@ it.layer(layerTest)("ProjectService", (it) => {
     }),
   );
 
+  it.effect("patches environment roots without clobbering other environments", () =>
+    Effect.gen(function* () {
+      const service = yield* ProjectService.ProjectService;
+      const projectId = ProjectId.make("project:environment-roots");
+      const first = EnvironmentId.make("environment-first");
+      const second = EnvironmentId.make("environment-second");
+      yield* service.create({
+        commandId: CommandId.make("command:roots:create"),
+        projectId,
+        title: "Roots",
+        workspaceRoot: "/work/roots",
+      });
+      const added = yield* service.update({
+        commandId: CommandId.make("command:roots:first"),
+        projectId,
+        environmentRootsPatch: { [first]: "/srv/roots", [second]: "/mnt/roots" },
+      });
+      assert.deepEqual(added.environmentRoots, {
+        [first]: "/srv/roots",
+        [second]: "/mnt/roots",
+      });
+      // A patch for one environment leaves the other alone and can clear an entry.
+      const patched = yield* service.update({
+        commandId: CommandId.make("command:roots:patch"),
+        projectId,
+        environmentRootsPatch: { [first]: null, [second]: "/srv/roots-two" },
+      });
+      assert.deepEqual(patched.environmentRoots, { [second]: "/srv/roots-two" });
+      const invalid = yield* service
+        .update({
+          commandId: CommandId.make("command:roots:relative"),
+          projectId,
+          environmentRootsPatch: { [first]: "relative/path" },
+        })
+        .pipe(Effect.flip);
+      assert.include(String(invalid), "must be an absolute path");
+      assert.deepEqual(Option.getOrThrow(yield* service.getById(projectId)).environmentRoots, {
+        [second]: "/srv/roots-two",
+      });
+    }),
+  );
+
   it.effect("keeps a valid tracked folder list and refuses the others", () =>
     Effect.gen(function* () {
       const service = yield* ProjectService.ProjectService;

@@ -36,6 +36,7 @@ export interface ProjectMetaUpdateCommand {
   readonly title?: string;
   readonly workspaceRoot?: string;
   readonly environmentRoots?: Readonly<Record<EnvironmentId, string>>;
+  readonly environmentRootsPatch?: Readonly<Record<EnvironmentId, string | null>>;
   readonly defaultModelSelection?: ModelSelection | null;
   readonly defaultThreadEnvMode?: ThreadEnvMode | null;
   readonly autoPull?: boolean;
@@ -214,6 +215,25 @@ export function planProjectCommand(input: {
           }
         }
       }
+      let environmentRoots = command.environmentRoots;
+      if (command.environmentRootsPatch !== undefined) {
+        const merged: Record<string, string> = {
+          ...(environmentRoots ?? project.environmentRoots),
+        };
+        for (const [environmentId, root] of Object.entries(command.environmentRootsPatch)) {
+          if (root === null) {
+            delete merged[environmentId];
+            continue;
+          }
+          if (!isAbsoluteWorkspaceRoot(root)) {
+            return invariant(
+              `Environment root for ${environmentId} must be an absolute path (got ${root}).`,
+            );
+          }
+          merged[environmentId] = root;
+        }
+        environmentRoots = merged;
+      }
       return Result.succeed({
         ...base,
         type: "project.meta-updated",
@@ -221,9 +241,7 @@ export function planProjectCommand(input: {
           projectId: command.projectId,
           ...(command.title === undefined ? {} : { title: command.title }),
           ...(command.workspaceRoot === undefined ? {} : { workspaceRoot: command.workspaceRoot }),
-          ...(command.environmentRoots === undefined
-            ? {}
-            : { environmentRoots: command.environmentRoots }),
+          ...(environmentRoots === undefined ? {} : { environmentRoots }),
           ...(command.defaultModelSelection === undefined
             ? {}
             : { defaultModelSelection: command.defaultModelSelection }),

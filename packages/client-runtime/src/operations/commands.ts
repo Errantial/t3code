@@ -75,6 +75,7 @@ export interface UpdateProjectInput extends CommandMetadata {
   readonly title?: string;
   readonly workspaceRoot?: string;
   readonly environmentRoots?: Readonly<Record<string, string>>;
+  readonly environmentRootsPatch?: Readonly<Record<string, string | null>>;
   readonly defaultModelSelection?: ModelSelection | null;
   readonly autoPull?: boolean;
   readonly projectIcon?: ProjectIconOverride | null;
@@ -501,6 +502,9 @@ export const updateProject = Effect.fn("EnvironmentCommands.updateProject")(func
     ...(input.title === undefined ? {} : { title: input.title }),
     ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
     ...(input.environmentRoots === undefined ? {} : { environmentRoots: input.environmentRoots }),
+    ...(input.environmentRootsPatch === undefined
+      ? {}
+      : { environmentRootsPatch: input.environmentRootsPatch }),
     ...(input.defaultModelSelection === undefined
       ? {}
       : { defaultModelSelection: input.defaultModelSelection }),

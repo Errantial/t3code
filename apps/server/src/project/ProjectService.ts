@@ -659,6 +659,9 @@ export const make = Effect.gen(function* () {
         ...(input.environmentRoots === undefined
           ? {}
           : { environmentRoots: input.environmentRoots }),
+        ...(input.environmentRootsPatch === undefined
+          ? {}
+          : { environmentRootsPatch: input.environmentRootsPatch }),
         ...(input.defaultModelSelection === undefined
           ? {}
           : { defaultModelSelection: input.defaultModelSelection }),

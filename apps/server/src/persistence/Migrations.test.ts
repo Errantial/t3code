@@ -291,3 +291,48 @@ it.effect("127 adds environment_roots_json with an empty default and is idempote
     assert.deepStrictEqual(yield* runMigrations(), []);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
+
+it.effect("upgrades a v1.2.2 fork database whose trailing ids main reused", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 89 });
+    // v1.2.2 shipped these two fork migrations at main's later ids.
+    yield* sql`
+      ALTER TABLE projection_projects
+      ADD COLUMN environment_roots_json TEXT NOT NULL DEFAULT '{}'
+    `;
+    yield* sql`
+      INSERT INTO projection_projects
+        (project_id, title, workspace_root, environment_roots_json, default_model_selection_json,
+         default_thread_env_mode, auto_pull, favicon_path, project_icon_json,
+         scripts_json, created_at, updated_at, deleted_at)
+      VALUES
+        ('fleet-project', 'Fleet', '/srv/fleet', '{"environment-peer":"D:\\\\work\\\\fleet"}',
+         NULL, NULL, 0, NULL, NULL, '[]',
+         '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', NULL)
+    `;
+    yield* sql`
+      INSERT INTO effect_sql_migrations (migration_id, name) VALUES
+        (90, 'ChatGptBrowserProviderOperations'),
+        (91, 'ProjectionProjectsEnvironmentRoots')
+    `;
+
+    yield* runMigrations();
+
+    const history = yield* sql<{ readonly migration_id: number; readonly name: string }>`
+      SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id ASC
+    `;
+    assert.deepStrictEqual(
+      history.map((row) => [row.migration_id, row.name]),
+      migrationManifest,
+    );
+    const roots = yield* sql<{ readonly environment_roots_json: string }>`
+      SELECT environment_roots_json FROM projection_projects WHERE project_id = 'fleet-project'
+    `;
+    assert.strictEqual(
+      roots[0]?.environment_roots_json,
+      '{"environment-peer":"D:\\\\work\\\\fleet"}',
+    );
+    assert.deepStrictEqual(yield* runMigrations(), []);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);

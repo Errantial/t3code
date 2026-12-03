@@ -75,12 +75,12 @@ function CheckoutRoots({ member }: { member: SidebarProjectGroupMember }) {
 
   const save = async (targetId: EnvironmentId, value: string) => {
     setSaving(targetId);
-    const next: Record<string, string> = { ...roots };
-    if (value === "") delete next[targetId];
-    else next[targetId] = value;
     const result = await updateProject({
       environmentId,
-      input: { projectId: member.id, environmentRoots: next },
+      input: {
+        projectId: member.id,
+        environmentRootsPatch: { [targetId]: value === "" ? null : value },
+      },
     });
     setSaving(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
