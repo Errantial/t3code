@@ -62,6 +62,7 @@ import {
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { OPEN_SWARM_EVENT } from "./chat/SwarmDialog";
 import {
   ArrowLeftIcon,
   BugIcon,
@@ -74,6 +75,7 @@ import {
   FolderIcon,
   FolderPlusIcon,
   MessageSquareDashedIcon,
+  NetworkIcon,
   LinkIcon,
   MessageSquareIcon,
   PaletteIcon,
@@ -1493,6 +1495,17 @@ function OpenCommandPaletteDialog(props: {
         },
       });
     }
+
+    actionItems.push({
+      kind: "action",
+      value: "action:start-swarm",
+      searchTerms: ["swarm", "agents", "team", "parallel", "launch"],
+      title: gt`Start a swarm`,
+      icon: <NetworkIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        window.dispatchEvent(new Event(OPEN_SWARM_EVENT));
+      },
+    });
 
     actionItems.push({
       kind: "submenu",

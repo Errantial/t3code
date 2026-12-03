@@ -236,6 +236,7 @@ import {
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
+import { OPEN_SWARM_EVENT, SwarmDialog } from "./SwarmDialog";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
@@ -964,6 +965,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const setComposerDraftReplyTo = useComposerDraftStore((store) => store.setReplyTo);
   const navigate = useNavigate();
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the window-level palette event in step with this mounted composer
+  useEffect(() => {
+    const openSwarm = () => setIsSwarmDialogOpen(true);
+    window.addEventListener(OPEN_SWARM_EVENT, openSwarm);
+    return () => window.removeEventListener(OPEN_SWARM_EVENT, openSwarm);
+  }, []);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts or releases server attachment uploads as upload capability, limits and draft attachments change
   useEffect(() => {
     if (!attachmentUploadsCapabilityKnown) {
@@ -1169,6 +1177,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
+  const [isSwarmDialogOpen, setIsSwarmDialogOpen] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const [isComposerFocused, setIsComposerFocused] = useState(false);
@@ -4448,6 +4457,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </div>
         </ComposerSurface.Main>
       </div>
+      <SwarmDialog
+        open={isSwarmDialogOpen}
+        onOpenChange={setIsSwarmDialogOpen}
+        onSubmit={(swarmPrompt: string) => {
+          const current = promptRef.current.trimEnd();
+          setPrompt(current.length === 0 ? swarmPrompt : `${current}\n\n${swarmPrompt}`);
+        }}
+      />
     </form>
   );
 });
