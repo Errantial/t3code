@@ -87,6 +87,9 @@ import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import * as DigestHandlers from "./toolkits/digest/handlers.ts";
 import * as SavedHandlers from "./toolkits/saved/handlers.ts";
 import * as InstructionHandlers from "./toolkits/instruction/handlers.ts";
+import * as FleetHandlers from "./toolkits/fleet/handlers.ts";
+import * as FleetUpdates from "../fleetUpdate/FleetUpdates.ts";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as InstructionService from "../instructions/InstructionService.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
@@ -1576,6 +1579,10 @@ export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, Proj
 
 const layerDigestToolkit = toolkitRegistration(DigestHandlers.DigestToolkit, DigestHandlers.layer);
 const layerSavedToolkit = toolkitRegistration(SavedHandlers.SavedToolkit, SavedHandlers.layer);
+const layerFleetToolkit = toolkitRegistration(FleetHandlers.FleetToolkit, FleetHandlers.layer).pipe(
+  Layer.provide(FleetUpdates.layer),
+  Layer.provide(FetchHttpClient.layer),
+);
 const layerInstructionToolkit = toolkitRegistration(
   InstructionHandlers.InstructionToolkit,
   InstructionHandlers.layer,
@@ -1659,6 +1666,7 @@ export const layerTools = Layer.mergeAll(
   layerDigestToolkit,
   layerSavedToolkit,
   layerInstructionToolkit,
+  layerFleetToolkit,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,
