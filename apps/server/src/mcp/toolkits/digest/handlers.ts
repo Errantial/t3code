@@ -11,6 +11,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import { withoutWebhookUrlToken } from "../../../scheduledTasks/webhookUrlToken.ts";
 import { readThread } from "../../threadAccess.ts";
 import type { OrchestrationV2RuntimeRequest, OrchestrationV2Run } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -105,13 +106,16 @@ type DigestAttention =
 function digestAttention(
   runs: ReadonlyArray<OrchestrationV2Run>,
   pending: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+  hasActionablePlan = false,
 ): DigestAttention {
   if (pending.some((request) => request.kind === "permission")) return "needs-approval";
   if (pending.length > 0) return "needs-input";
-  const status = runs.at(-1)?.status;
-  if (status === "failed") return "error";
-  if (status === "running" || status === "starting" || status === "preparing") return "working";
-  if (status === "completed") return "done";
+  const statuses = new Set(runs.map((run) => run.status));
+  if (statuses.has("failed")) return "error";
+  if (statuses.has("running") || statuses.has("starting") || statuses.has("preparing"))
+    return "working";
+  if (hasActionablePlan) return "plan-ready";
+  if (statuses.has("completed")) return "done";
   return "idle";
 }
 
@@ -180,17 +184,31 @@ const handlers = {
       const shells = snapshot.threads.filter(
         (thread) => input.projectId === undefined || String(thread.projectId) === input.projectId,
       );
-      const rank = (status: string): number =>
-        status === "failed" || status === "waiting"
-          ? 0
-          : status === "running" || status === "starting" || status === "preparing"
-            ? 1
-            : status === "completed"
-              ? 2
-              : 3;
       const active = shells
-        .filter((thread) => thread.deletedAt === null && thread.archivedAt === null)
-        .sort((left, right) => rank(left.status) - rank(right.status))
+        .filter(
+          (thread) =>
+            thread.deletedAt === null &&
+            thread.archivedAt === null &&
+            thread.lineage.relationshipToParent !== "subagent",
+        )
+        .sort((left, right) => {
+          const rankOf = (thread: (typeof shells)[number]) =>
+            thread.hasActionableProposedPlan
+              ? 0
+              : thread.status === "failed" || thread.status === "waiting"
+                ? 0
+                : thread.status === "running" ||
+                    thread.status === "starting" ||
+                    thread.status === "preparing"
+                  ? 1
+                  : thread.status === "completed"
+                    ? 2
+                    : 3;
+          return (
+            rankOf(left) - rankOf(right) ||
+            String(right.updatedAt).localeCompare(String(left.updatedAt))
+          );
+        })
         .map((thread) => ({
           threadId: thread.id,
           projectId: String(thread.projectId),
@@ -227,13 +245,17 @@ const handlers = {
         "runtimeRequests",
       ]);
       const pending = projection.runtimeRequests.filter((request) => request.status === "pending");
-      const attention = digestAttention(projection.runs, pending);
+      const attention = digestAttention(
+        projection.runs,
+        pending,
+        projection.thread.hasActionableProposedPlan,
+      );
       const lastAssistant = [...projection.messages]
         .reverse()
         .find((message) => message.role === "assistant");
       const parts = [`Thread "${projection.thread.title}" is ${speakAttention(attention)}.`];
       if (lastAssistant !== undefined) {
-        const text = stripForVoice(lastAssistant.text);
+        const text = stripForVoice(withoutWebhookUrlToken(lastAssistant.text));
         const limit = input.maxReplyChars ?? 800;
         parts.push(`Latest reply: ${text.slice(0, limit)}${text.length > limit ? "…" : ""}`);
       }

@@ -218,6 +218,7 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
       Schema.Struct({
         threadId: OrchestrationThreadSearchMatch.fields.threadId,
         projectId: OrchestrationThreadSearchMatch.fields.projectId,
+        environmentId: Schema.optional(EnvironmentId),
         title: Schema.String,
         link: Schema.optional(Schema.String),
         source: Schema.Literals(["title", "user", "assistant"]),
@@ -230,7 +231,7 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
         Schema.Struct({
           environmentId: EnvironmentId,
           label: Schema.String,
-          status: Schema.Literals(["ok", "unreachable", "access_denied"]),
+          status: Schema.Literals(["ok", "unreachable", "capability_missing", "access_denied"]),
         }),
       ),
     ),

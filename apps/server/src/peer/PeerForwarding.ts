@@ -341,7 +341,11 @@ const make = Effect.gen(function* () {
           typeof (placed as { readonly repositoryKey?: unknown }).repositoryKey === "string"
             ? (placed as { readonly repositoryKey: string }).repositoryKey
             : undefined;
-        if (placedRepositoryKey !== undefined) {
+        const placedEffort =
+          typeof (placed as { readonly effort?: unknown }).effort === "string"
+            ? (placed as { readonly effort: string }).effort
+            : undefined;
+        if (placedRepositoryKey !== undefined || placedEffort !== undefined) {
           const { limits } = yield* forwardingCaller(scope);
           const capabilities = yield* peers.call({
             environmentId,
@@ -350,10 +354,22 @@ const make = Effect.gen(function* () {
             limits,
             success: OrchestratorMcpCapabilitiesResult,
           });
-          if (capabilities.contracts?.includes("thread-placement-v1") !== true) {
+          if (
+            placedRepositoryKey !== undefined &&
+            capabilities.contracts?.includes("thread-placement-v1") !== true
+          ) {
             return yield* new OrchestratorMcpFailure({
               code: "target_capability_missing",
               message: `The linked environment ${environmentId} cannot place a thread by repository key. Update it to a build with the thread-placement-v1 contract, or pass projectId from t3_project_list there.`,
+            });
+          }
+          if (
+            placedEffort !== undefined &&
+            capabilities.contracts?.includes("effort-v1") !== true
+          ) {
+            return yield* new OrchestratorMcpFailure({
+              code: "target_capability_missing",
+              message: `The linked environment ${environmentId} does not support effort. Update it to a build with the effort-v1 contract or retry without effort.`,
             });
           }
         }

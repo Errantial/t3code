@@ -68,11 +68,7 @@ import {
   resolveProjectProviderInstanceEnabled,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
-import {
-  getProviderOptionCurrentValue,
-  modelSelectionCommandType,
-  withLegacyUltracodeEffort,
-} from "@t3tools/shared/model";
+import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { mergeOptionSelections, resolveEffortSelection } from "./modelEffort.ts";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -147,6 +143,7 @@ import {
   taskPrompt,
 } from "./delegatedTaskModes.ts";
 import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
+import { resolveThreadShell } from "./threadRefResolver.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -425,7 +422,7 @@ function capabilityModelOption(descriptor: ProviderOptionDescriptor): Orchestrat
 
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
-const advertisedModel = (provider: ServerProvider, model: string) =>
+export const advertisedModel = (provider: ServerProvider, model: string) =>
   provider.models.find((candidate) => candidate.slug === model) ??
   provider.models.find((candidate) =>
     candidate.aliases?.some((alias) => alias.toLowerCase() === model.toLowerCase()),
@@ -1686,9 +1683,23 @@ const make = Effect.gen(function* () {
 
   const loadReadableThread = Effect.fn("OrchestratorMcpService.loadReadableThread")(function* (
     scope: McpInvocationScope,
-    threadId: ThreadId,
+    requestedThreadId: ThreadId,
     runLimit: number,
   ) {
+    const threadId = yield* resolveThreadShell(threadManagement, requestedThreadId).pipe(
+      Effect.map((resolution) => resolution.shell.id),
+      Effect.catchTags({
+        OrchestratorMcpFailure: (error) =>
+          error.code === "thread_not_found" || error.code === "invalid_request"
+            ? threadNotFound(
+                threadManagement,
+                scope,
+                requestedThreadId,
+                `Thread ${requestedThreadId} is no longer available.`,
+              )
+            : Effect.fail(error),
+      }),
+    );
     const { parent } = yield* loadCaller(scope, []);
     const shell = yield* threadManagement
       .getThreadShell(threadId)
@@ -1963,7 +1974,7 @@ const make = Effect.gen(function* () {
         model,
         instanceId,
         descriptors,
-        selections: requestedOptions ?? options,
+        selections: requestedOptions,
       });
       if (effort !== undefined) options = mergeOptionSelections(options, [effort]);
     }
@@ -2985,7 +2996,7 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
-        contracts: ["thread-placement-v1"],
+        contracts: ["thread-placement-v1", "effort-v1"],
         providers: providers.map((provider) => {
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
           const enabledForCaller =
@@ -3805,7 +3816,7 @@ const make = Effect.gen(function* () {
       const maxChars = input.maxCharsPerItem ?? DEFAULT_THREAD_ITEM_MAX_CHARS;
       const newestFirst = input.beforePosition !== undefined || input.afterPosition === undefined;
       const timeline = yield* threadManagement
-        .getTimelinePage(input.threadId, {
+        .getTimelinePage(shell.id, {
           ...(input.afterPosition === undefined ? {} : { afterPosition: input.afterPosition }),
           ...(newestFirst
             ? { beforePosition: input.beforePosition ?? Number.POSITIVE_INFINITY }
@@ -3932,6 +3943,7 @@ const make = Effect.gen(function* () {
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
+      let modelSelection: ModelSelection | undefined;
       if (input.effort !== undefined) {
         const providers = yield* loadProviders;
         const selection = target.thread.modelSelection;
@@ -3943,24 +3955,12 @@ const make = Effect.gen(function* () {
           model: selection.model,
           instanceId: selection.instanceId,
           descriptors,
-          selections: selection.options,
         });
         if (effort !== undefined) {
-          yield* threadManagement
-            .dispatch({
-              type: modelSelectionCommandType(target.thread.providerInstanceId, selection),
-              commandId: stableCommandId({
-                scope,
-                requestKey: key,
-                operation: "thread-send-effort",
-              }),
-              threadId: target.thread.id,
-              modelSelection: {
-                ...selection,
-                options: mergeOptionSelections(selection.options, [effort]),
-              },
-            })
-            .pipe(Effect.mapError(threadManagementFailure));
+          modelSelection = {
+            ...selection,
+            options: mergeOptionSelections(selection.options, [effort]),
+          };
         }
       }
       const messageId = stableOperationMessageId({
@@ -3986,6 +3986,7 @@ const make = Effect.gen(function* () {
           text: input.message,
           attachments: [],
           mode,
+          ...(modelSelection === undefined ? {} : { modelSelection }),
           ...(input.freshContext ? { freshContext: true } : {}),
           ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
           createdBy: "agent",

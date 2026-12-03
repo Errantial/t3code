@@ -521,18 +521,23 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         if (input.effort !== undefined && !replaying) {
           const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-          const provider = OrchestrationMcp.withWorkspaceModels(
-            providers,
-            project?.workspaceRoot,
-          ).find((candidate) => candidate.instanceId === modelSelection.instanceId);
-          const descriptors = provider?.models.find((model) => model.slug === modelSelection.model)
-            ?.capabilities?.optionDescriptors;
+          const effortCwd =
+            workspaceStrategy?.type === "existing_worktree"
+              ? workspaceStrategy.worktreePath
+              : project?.workspaceRoot;
+          const provider = OrchestrationMcp.withWorkspaceModels(providers, effortCwd).find(
+            (candidate) => candidate.instanceId === modelSelection.instanceId,
+          );
+          const descriptorModel =
+            provider === undefined
+              ? undefined
+              : OrchestrationMcp.advertisedModel(provider, modelSelection.model);
           const effort = yield* resolveEffortSelection({
             effort: input.effort,
             model: modelSelection.model,
             instanceId: modelSelection.instanceId,
-            descriptors,
-            selections: modelSelection.options,
+            descriptors: descriptorModel?.capabilities?.optionDescriptors,
+            selections: input.modelSelection?.options,
           });
           if (effort !== undefined) {
             modelSelection = {

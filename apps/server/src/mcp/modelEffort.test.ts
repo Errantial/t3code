@@ -172,22 +172,21 @@ describe("modelEffort", () => {
     }),
   );
 
-  it.effect("refuses an unsupported provider option such as OpenCode variant", () =>
+  it.effect("maps OpenCode's reasoning variants", () =>
     Effect.gen(function* () {
-      const failure = yield* resolve({
+      const selection = yield* resolve({
         effort: "high",
         instanceId: ProviderInstanceId.make("opencode"),
         descriptors: [
           {
             id: "variant",
-            label: "Variant",
+            label: "Reasoning",
             type: "select",
             options: [{ id: "high", label: "High" }],
           },
         ],
-      }).pipe(Effect.flip);
-      expect(failure.code).toBe("invalid_request");
-      expect(failure.message).toContain("has no effort setting");
+      });
+      expect(selection).toEqual({ id: "variant", value: "high" });
     }),
   );
 

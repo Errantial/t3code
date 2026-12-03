@@ -24,7 +24,7 @@ import {
   readThread,
   unavailable,
 } from "../../threadAccess.ts";
-import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
+import { refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import {
   mergeOptionSelections,
   resolveEffortSelection,
@@ -42,7 +42,7 @@ import { ThreadToolkit } from "./tools.ts";
 
 type PeerSearchReport = {
   readonly link: OrchestratorMcpEnvironmentLink;
-  readonly status: "ok" | "unreachable" | "access_denied";
+  readonly status: "ok" | "unreachable" | "capability_missing" | "access_denied";
   readonly matches: Tool.Success<typeof ThreadToolkit.tools.t3_thread_search>["matches"];
 };
 
@@ -176,6 +176,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         .pipe(Effect.mapError(unavailable));
       const local = matches.map((match) => ({
         ...match,
+        environmentId: scope.environmentId,
         link: McpInvocationContext.threadLinkFor(scope, match.threadId, match.title),
       }));
       if (environments !== "all")
@@ -198,14 +199,24 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               projectId: undefined,
             })
             .pipe(
-              Effect.map((result) => ({ link, status: "ok" as const, matches: result.matches })),
+              Effect.map((result) => ({
+                link,
+                status: "ok" as const,
+                matches: result.matches.map((match) => ({
+                  ...match,
+                  environmentId: link.environmentId,
+                })),
+              })),
               Effect.catch((error) =>
                 Effect.succeed({
                   link,
                   status:
                     error.code === "capability_denied"
                       ? ("access_denied" as const)
-                      : ("unreachable" as const),
+                      : error.code === "invalid_request" ||
+                          error.code === "target_capability_missing"
+                        ? ("capability_missing" as const)
+                        : ("unreachable" as const),
                   matches: [],
                 }),
               ),
@@ -214,7 +225,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       );
       return {
         currentThreadId: scope.thread?.threadId ?? null,
-        matches: [...local, ...reports.flatMap((report) => report.matches)],
+        matches: [...local, ...reports.flatMap((report) => report.matches)].slice(
+          0,
+          input.limit ?? 50,
+        ),
         environments: [
           {
             environmentId: scope.environmentId,
@@ -311,9 +325,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           projection: { thread },
         } = yield* readThread(input.threadId);
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-        const descriptors = providerOptionDescriptors(
-          providers.find((provider) => provider.instanceId === requested.instanceId),
+        const provider = providers.find(
+          (candidate) => candidate.instanceId === requested.instanceId,
         );
+        const descriptors = provider?.models.find((model) => model.slug === requested.model)
+          ?.capabilities?.optionDescriptors;
         const effort =
           input.effort === undefined
             ? undefined

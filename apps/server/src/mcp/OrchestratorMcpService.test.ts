@@ -5843,6 +5843,19 @@ describe("OrchestratorMcpService thread lookup", () => {
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadShell: (threadId) =>
               Effect.succeed(shells.find((shell) => shell.id === threadId) ?? null),
+            getProjectThreadRecords: () =>
+              Effect.succeed({
+                thread: shells[0]!,
+                runs: [],
+                messages: [],
+                turnItems: [],
+                runtimeRequests: [],
+                providerTurns: [],
+                contextTransfers: [],
+                subagents: [],
+              } as never),
+            getRunCount: () => Effect.succeed(0),
+            getTimelinePage: () => Effect.succeed({ items: [], nextCursor: null } as never),
             sendToThread: () => Ref.update(sent, (count) => count + 1).pipe(Effect.as({} as never)),
             ...overrides,
           }),
@@ -5872,14 +5885,24 @@ describe("OrchestratorMcpService thread lookup", () => {
       }).pipe(Effect.provide(service(shells, sent)));
     });
 
-  it.effect("points a bare uuid at the mcp: thread it belongs to", () =>
+  it.effect("resolves a bare uuid to the mcp: thread it belongs to", () =>
     Effect.gen(function* () {
-      const { read, send, wait, sends } = yield* failuresFor([launched]);
-      for (const error of [read, send, wait]) {
-        assert.equal(error.code, "thread_not_found");
-        assert.include(error.message, `mcp:${bareId}`);
-      }
-      assert.equal(sends, 0);
+      const sent = yield* Ref.make(0);
+      const read = yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* mcp.readThread(client, { threadId: bareId });
+      }).pipe(Effect.provide(service([launched], sent)));
+      assert.equal(read.thread.threadId, launched.id);
+      const send = yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* mcp.sendToThread(client, { threadId: bareId, message: "hello" });
+      }).pipe(Effect.provide(service([launched], sent)), Effect.flip);
+      const wait = yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* mcp.waitForThread(client, { threadId: bareId });
+      }).pipe(Effect.provide(service([launched], sent)), Effect.flip);
+      assert.equal(send.code, "thread_not_found");
+      assert.equal(wait.code, "thread_not_found");
     }),
   );
 

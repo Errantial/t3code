@@ -31,6 +31,7 @@ import {
   callerLinkOrigin,
 } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { resolveThreadShell } from "./threadRefResolver.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
   assertBroadestAccess,
@@ -231,9 +232,19 @@ export const writesThreads = <P, A, E, R>(
         const caller = yield* writingCaller;
         for (const threadId of threads(params)) {
           if (threadId === undefined || threadId === caller.scope.thread?.threadId) continue;
-          const target = yield* caller.threads
-            .getThreadShell(threadId)
-            .pipe(Effect.mapError(unavailable));
+          // Resolve aliases and prefixes first: the fence must see the thread the handler will write.
+          const resolved = yield* resolveThreadShell(caller.threads, threadId, "mutate").pipe(
+            Effect.map((resolution) => resolution.shell),
+            Effect.catchTags({
+              OrchestratorMcpFailure: (error) =>
+                error.code === "thread_not_found" || error.code === "invalid_request"
+                  ? Effect.succeed(null)
+                  : Effect.fail(error),
+            }),
+          );
+          const target =
+            resolved ??
+            (yield* caller.threads.getThreadShell(threadId).pipe(Effect.mapError(unavailable)));
           if (target !== null && target.deletedAt === null) {
             yield* assertTargetWithinLimits(caller.limits, target);
             yield* assertSameLink(caller, target);

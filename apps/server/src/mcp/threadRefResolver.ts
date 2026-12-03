@@ -77,7 +77,11 @@ const prefixMatches = (
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
   body: string,
 ): ReadonlyArray<OrchestrationV2ThreadShell> => {
-  const wanted = [body.toLowerCase(), `mcp:${body.toLowerCase()}`];
+  const wanted = [
+    body.toLowerCase(),
+    `mcp:${body.toLowerCase()}`,
+    `mcp:launch:${body.toLowerCase()}`,
+  ];
   const seen = new Set<string>();
   return threads.filter((thread) => {
     if (thread.deletedAt !== null || seen.has(thread.id)) return false;

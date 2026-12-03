@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
  * The provider option that carries an effort or reasoning level. Newer catalogs mark it with
  * `role: "reasoning"`; older ones name it `effort`, `reasoningEffort`, or `thinking`.
  */
-const EFFORT_OPTION_IDS = ["effort", "reasoningEffort", "thinking"] as const;
+const EFFORT_OPTION_IDS = ["effort", "reasoningEffort", "thinking", "variant"] as const;
 
 export function effortOptionDescriptor(
   descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
