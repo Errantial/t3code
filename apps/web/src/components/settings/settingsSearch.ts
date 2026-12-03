@@ -1396,6 +1396,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
   },
   {
+    id: "environment-roots",
+    title: msg("Environment roots"),
+    to: "/settings/projects",
+    searchTerms: [msg("project workspace path linked environment machine checkout root")],
+  },
+  {
     id: "environment-icon",
     title: msg("Environment icon"),
     to: "/settings/access",

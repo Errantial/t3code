@@ -35,6 +35,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -45,7 +46,9 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
+import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
@@ -354,7 +357,12 @@ const makeLaptop = Effect.gen(function* () {
         Layer.mock(ProviderRegistry.ProviderRegistry)({}),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-        Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(ProjectService.ProjectService)({
+          getById: () => Effect.succeed(Option.none()),
+        }),
+        Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+          resolve: () => Effect.succeed(null),
+        }),
         Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
         Layer.mock(SecretRequests.SecretRequests)({}),
         ServerSettings.layerTest(),
@@ -852,3 +860,205 @@ it.effect("retries a newest-page read without its cursor when the peer refuses t
     expect(sent).toEqual([newest, params]);
   }),
 );
+
+it.effect(
+  "refuses repository placement before forwarding when the peer lacks thread-placement-v1",
+  () => {
+    const environmentId = EnvironmentId.make("environment-old-placement-peer");
+    const scope = {
+      environmentId: EnvironmentId.make("environment-old-placement-caller"),
+      requestNamespace: "client:old-placement",
+      thread: {
+        threadId: ThreadId.make("thread:old-placement-caller"),
+        providerSessionId: "session:old-placement",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+      client: { sessionId: "old-placement", label: "Claude Code", access: "full-access" },
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 1,
+    } as unknown as McpInvocationContext.McpInvocationScope;
+    const calls: string[] = [];
+    const dependencies = Layer.mergeAll(
+      Layer.mock(PeerMcpClient.PeerMcpClient)({
+        call: (input) => {
+          calls.push(input.tool);
+          return input.tool === "orchestrator_capabilities"
+            ? Effect.succeed({ contracts: ["effort-v1"] } as never)
+            : Effect.fail(
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: "must not forward",
+                }),
+              );
+        },
+      }),
+      Layer.mock(PeerLinks.PeerLinks)({ enabled: Effect.succeed(true) }),
+      Layer.mock(ProjectService.ProjectService)({}),
+      Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: (threadId) =>
+          Effect.succeed(liveThreadShell(threadId, { runtimeMode: "full-access" })),
+      }),
+    );
+    return Effect.gen(function* () {
+      const forwarding = yield* PeerForwarding.PeerForwarding;
+      const error = yield* forwarding
+        .call(scope, ProjectToolkit.tools.t3_thread_launch, environmentId, {
+          environmentId,
+          repositoryKey: "github.com/acme/app",
+          title: "Place me",
+        })
+        .pipe(Effect.flip);
+      expect(error.code).toBe("target_capability_missing");
+      expect(calls).toEqual(["orchestrator_capabilities"]);
+    }).pipe(
+      Effect.provide(
+        PeerForwarding.layer.pipe(Layer.provide(dependencies), Layer.provide(NodeCrypto.layer)),
+      ),
+    );
+  },
+);
+
+it.effect("places a launch by the caller project's repository key", () => {
+  const environmentId = EnvironmentId.make("environment-placement-peer");
+  const localProjectId = ProjectId.make("project:placement-local");
+  const scope = {
+    environmentId: EnvironmentId.make("environment-placement-caller"),
+    requestNamespace: "client:placement",
+    thread: {
+      threadId: ThreadId.make("thread:placement-caller"),
+      providerSessionId: "session:placement",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    },
+    client: undefined,
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 1,
+  } as unknown as McpInvocationContext.McpInvocationScope;
+  const forwarded: Array<Record<string, unknown>> = [];
+  const dependencies = Layer.mergeAll(
+    Layer.mock(PeerMcpClient.PeerMcpClient)({
+      call: (input: { readonly tool: string; readonly arguments: Record<string, unknown> }) => {
+        if (input.tool === "orchestrator_capabilities") {
+          return Effect.succeed({ contracts: ["thread-placement-v1"] } as never);
+        }
+        forwarded.push(input.arguments);
+        return Effect.succeed({
+          threadId: ThreadId.make("thread:placed"),
+          projectId: ProjectId.make("project:peer"),
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+          runId: null,
+          status: null,
+        } as never);
+      },
+    }),
+    Layer.mock(PeerLinks.PeerLinks)({ enabled: Effect.succeed(true) }),
+    Layer.mock(ProjectService.ProjectService)({
+      getById: () =>
+        Effect.succeed(
+          Option.some({
+            id: localProjectId,
+            title: "app",
+            workspaceRoot: "/work/caller",
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            deletedAt: null,
+          }),
+        ),
+    }),
+    Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+      resolve: () => Effect.succeed({ canonicalKey: "github.com/acme/app" } as never),
+    }),
+    Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadShell: (threadId) =>
+        Effect.succeed(liveThreadShell(threadId, { runtimeMode: "full-access" })),
+    }),
+  );
+  return Effect.gen(function* () {
+    const forwarding = yield* PeerForwarding.PeerForwarding;
+    const launched = yield* forwarding.call(
+      scope,
+      ProjectToolkit.tools.t3_thread_launch,
+      environmentId,
+      {
+        environmentId,
+        projectId: localProjectId,
+        title: "Place me",
+      },
+    );
+    expect(launched.threadId).toBe(ThreadId.make("thread:placed"));
+    expect(forwarded).toEqual([expect.objectContaining({ repositoryKey: "github.com/acme/app" })]);
+    expect(forwarded[0]).not.toHaveProperty("projectId");
+  }).pipe(
+    Effect.provide(
+      PeerForwarding.layer.pipe(Layer.provide(dependencies), Layer.provide(NodeCrypto.layer)),
+    ),
+  );
+});
+
+it.effect("refuses a launch when the caller project has no repository identity", () => {
+  const environmentId = EnvironmentId.make("environment-no-identity-peer");
+  const localProjectId = ProjectId.make("project:no-identity");
+  const scope = {
+    environmentId: EnvironmentId.make("environment-no-identity-caller"),
+    requestNamespace: "client:no-identity",
+    thread: {
+      threadId: ThreadId.make("thread:no-identity"),
+      providerSessionId: "session:no-identity",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    },
+    client: undefined,
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 1,
+  } as unknown as McpInvocationContext.McpInvocationScope;
+  const dependencies = Layer.mergeAll(
+    Layer.mock(PeerMcpClient.PeerMcpClient)({
+      call: () =>
+        Effect.fail(
+          new OrchestratorMcpFailure({ code: "orchestration_error", message: "must not forward" }),
+        ),
+    }),
+    Layer.mock(PeerLinks.PeerLinks)({ enabled: Effect.succeed(true) }),
+    Layer.mock(ProjectService.ProjectService)({
+      getById: () =>
+        Effect.succeed(
+          Option.some({
+            id: localProjectId,
+            title: "app",
+            workspaceRoot: "/work/no-identity",
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            deletedAt: null,
+          }),
+        ),
+    }),
+    Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+      resolve: () => Effect.succeed(null),
+    }),
+    Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadShell: (threadId) =>
+        Effect.succeed(liveThreadShell(threadId, { runtimeMode: "full-access" })),
+    }),
+  );
+  return Effect.gen(function* () {
+    const forwarding = yield* PeerForwarding.PeerForwarding;
+    const error = yield* forwarding
+      .call(scope, ProjectToolkit.tools.t3_thread_launch, environmentId, {
+        environmentId,
+        projectId: localProjectId,
+        title: "No identity",
+      })
+      .pipe(Effect.flip);
+    expect(error.code).toBe("repository_identity_missing");
+    expect(error.message).toBe(
+      "This project has no repository identity to match on the target. Pass projectId.",
+    );
+  }).pipe(
+    Effect.provide(
+      PeerForwarding.layer.pipe(Layer.provide(dependencies), Layer.provide(NodeCrypto.layer)),
+    ),
+  );
+});

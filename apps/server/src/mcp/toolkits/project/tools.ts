@@ -16,6 +16,7 @@ import {
   ProjectCreatePayload,
   ProjectUpdatePayload,
   ProjectId,
+  EnvironmentId,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -39,6 +40,8 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
@@ -102,6 +105,33 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
     ...ProjectUpdatePayload.fields,
   }),
 }).annotate(Tool.Destructive, true);
+const ProjectEnvironmentRootsTool = Tool.make("get_project_environment_roots", {
+  ...shared,
+  description:
+    "Read a project's workspace root on each linked environment. This build stores the mapping; the target checks the path and repository when it uses it.",
+  parameters: Schema.Struct({ projectId: ProjectId }),
+  success: Schema.Struct({
+    projectId: ProjectId,
+    environmentRoots: Schema.Record(EnvironmentId, TrimmedNonEmptyString),
+  }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const SetProjectEnvironmentRootTool = Tool.make("set_project_environment_root", {
+  ...shared,
+  description:
+    "Set or clear a project's workspace root for one linked environment. Requires full access. Pass root:null to clear. The path is stored, not checked here.",
+  parameters: Schema.Struct({
+    projectId: ProjectId,
+    environmentId: EnvironmentId,
+    root: Schema.NullOr(TrimmedNonEmptyString),
+  }),
+  success: Schema.Struct({
+    projectId: ProjectId,
+    environmentRoots: Schema.Record(EnvironmentId, TrimmedNonEmptyString),
+  }),
+  dependencies: [...shared.dependencies, PeerLinks.PeerLinks, ServerEnvironment.ServerEnvironment],
+}).annotate(Tool.Destructive, true);
 const ProjectDeleteTool = Tool.make("t3_project_delete", {
   ...shared,
   description: "Delete one project. Nonempty needs `force: true`. Folder on disk stays.",
@@ -139,6 +169,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
+    repositoryKey: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description:
+          "Place by canonical repository key (e.g. github.com/acme/app) on a linked environment. Not with projectId or scratch.",
+      }),
+    ),
     scratch: Schema.optional(
       Schema.Boolean.annotate({
         description:
@@ -177,6 +213,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     threadId: ThreadId,
     link: Schema.optional(Schema.String),
     projectId: ProjectId,
+    environmentId: EnvironmentId,
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
@@ -224,6 +261,8 @@ export const ProjectToolkit = Toolkit.make(
   ProjectReadTool,
   ProjectCreateTool,
   ProjectUpdateTool,
+  ProjectEnvironmentRootsTool,
+  SetProjectEnvironmentRootTool,
   ProjectDeleteTool,
   ProjectCloneTool,
 );

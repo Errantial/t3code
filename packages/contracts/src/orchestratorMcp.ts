@@ -808,6 +808,8 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   inheritedOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  /** Wire contracts this build understands beyond the base tool set. */
+  contracts: Schema.optional(Schema.Array(Schema.String)),
   providers: Schema.Array(OrchestratorMcpProviderCapability),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,
@@ -1105,6 +1107,11 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "orchestration_error",
       "thread_credential_required",
       "target_required",
+      "target_capability_missing",
+      "target_unlinked",
+      "project_not_found_in_environment",
+      "project_ambiguous_in_environment",
+      "repository_identity_missing",
     ]),
     message: Schema.String,
   },

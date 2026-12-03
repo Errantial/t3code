@@ -26,6 +26,9 @@ import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageInt
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import * as PeerLinks from "../../../peer/PeerLinks.ts";
+import { matchRepositoryKey } from "../../../peer/RemoteProjectResolver.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
@@ -200,6 +203,38 @@ const access = Effect.gen(function* () {
   return yield* Project.ProjectService;
 });
 
+/** Match a caller's repository key against this environment's own projects. */
+export const resolveRepositoryProject = Effect.fn("mcp.resolveRepositoryProject")(function* (
+  environmentId: string,
+  repositoryKey: string,
+) {
+  const projects = yield* Project.ProjectService;
+  const all: Array<ProjectRecord> = [];
+  let cursor = 0;
+  while (true) {
+    const page = yield* projects
+      .listPage({ cursor, limit: 100 })
+      .pipe(Effect.mapError(unavailable));
+    all.push(...page.projects);
+    if (page.nextCursor === null) break;
+    cursor = page.nextCursor;
+  }
+  const match = matchRepositoryKey(all, repositoryKey);
+  if (match.kind === "one") return match.project.id;
+  if (match.kind === "none") {
+    return yield* new OrchestratorMcpFailure({
+      code: "project_not_found_in_environment",
+      message: `No project in ${environmentId} has repository ${repositoryKey}. Register or clone it there, then pass that projectId.`,
+    });
+  }
+  return yield* new OrchestratorMcpFailure({
+    code: "project_ambiguous_in_environment",
+    message: `Several projects in ${environmentId} have repository ${repositoryKey}: ${match.candidates
+      .map((project) => `${project.title} (${project.id})`)
+      .join(", ")}. Pass one of those projectIds.`,
+  });
+});
+
 /** Settings, not the project record, hold the default model and actions that new threads use. */
 const withSavedProjectSettings = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService.pipe(
@@ -273,19 +308,37 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message:
               "scratch:true picks its own project and folder; omit projectId and workspaceStrategy.",
           });
+        const repositoryKey = input.repositoryKey;
+        if (repositoryKey !== undefined) {
+          if (input.projectId !== undefined || input.scratch === true) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "repositoryKey places the thread by repository; omit projectId and scratch.",
+            });
+          }
+          if (scope.client?.linked !== true) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                "repositoryKey needs a linked environment. Name environmentId there, or pass projectId here.",
+            });
+          }
+        }
         const projectId =
-          input.scratch === true
-            ? (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
-                Effect.flatMap((folders) => folders.ensureScratchProject),
-                Effect.mapError(
-                  (error) =>
-                    new OrchestratorMcpFailure({
-                      code: "orchestration_error",
-                      message: error.message,
-                    }),
-                ),
-              )).projectId
-            : yield* resolveProjectId(context, input.projectId);
+          repositoryKey !== undefined
+            ? yield* resolveRepositoryProject(String(scope.environmentId), repositoryKey)
+            : input.scratch === true
+              ? (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
+                  Effect.flatMap((folders) => folders.ensureScratchProject),
+                  Effect.mapError(
+                    (error) =>
+                      new OrchestratorMcpFailure({
+                        code: "orchestration_error",
+                        message: error.message,
+                      }),
+                  ),
+                )).projectId
+              : yield* resolveProjectId(context, input.projectId);
         // A retry of an accepted launch replays it: it keeps the model it started
         // with and skips the checks only a new launch needs, which the project
         // may no longer pass, such as a base branch deleted since.
@@ -544,6 +597,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           threadId: thread.id,
           link: McpInvocationContext.threadLinkFor(scope, thread.id, thread.title),
           projectId: thread.projectId,
+          environmentId: scope.environmentId,
           modelSelection: thread.modelSelection,
           runId: run?.id ?? null,
           status: run?.status ?? null,
@@ -739,6 +793,67 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         .pipe(Effect.mapError(projectFailure));
       return (yield* withSavedProjectSettings)(updated);
     }),
+  ),
+  get_project_environment_roots: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const projects = yield* Project.ProjectService;
+      const project = yield* projects
+        .getById(input.projectId)
+        .pipe(Effect.mapError(unavailable), Effect.map(Option.getOrUndefined));
+      if (project === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The project was not found.",
+        });
+      }
+      return { projectId: project.id, environmentRoots: project.environmentRoots ?? {} };
+    }),
+  ),
+  set_project_environment_root: McpToolAccess.writesEnvironment((input, check) =>
+    check.pipe(
+      Effect.andThen(
+        Effect.gen(function* () {
+          const projects = yield* Project.ProjectService;
+          const links = yield* PeerLinks.PeerLinks;
+          const environment = yield* ServerEnvironment.ServerEnvironment;
+          const localId = yield* environment.getEnvironmentId;
+          if (String(input.environmentId) === String(localId)) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                "This machine's own root is the project workspaceRoot; name a linked environment.",
+            });
+          }
+          const link = yield* links.get(input.environmentId).pipe(Effect.mapError(unavailable));
+          if (Option.isNone(link)) {
+            return yield* new OrchestratorMcpFailure({
+              code: "target_unlinked",
+              message: "That environment is not linked here. Link it in Connections first.",
+            });
+          }
+          const project = yield* projects
+            .getById(input.projectId)
+            .pipe(Effect.mapError(unavailable), Effect.map(Option.getOrUndefined));
+          if (project === undefined) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "The project was not found.",
+            });
+          }
+          const roots: Record<string, string> = { ...project.environmentRoots };
+          if (input.root === null) delete roots[input.environmentId];
+          else roots[input.environmentId] = input.root;
+          const updated = yield* projects
+            .update({
+              projectId: input.projectId,
+              environmentRoots: roots,
+              commandId: yield* newCommandId(),
+            })
+            .pipe(Effect.mapError(projectFailure));
+          return { projectId: updated.id, environmentRoots: updated.environmentRoots ?? {} };
+        }),
+      ),
+    ),
   ),
   t3_project_delete: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {

@@ -7,6 +7,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
+  EnvironmentId,
   type Project,
   ProjectId,
   type ProjectTrackedFolder,
@@ -292,8 +293,14 @@ it.layer(layerTest)("ProjectService", (it) => {
         projectIcon: { kind: "emoji", emoji: "🦊" },
         faviconPath: "/work/project/custom.svg",
         defaultThreadEnvMode: "worktree",
+        environmentRoots: {
+          [EnvironmentId.make("environment-linked")]: "/srv/project",
+        },
       });
       assert.equal(updated.title, "Renamed");
+      assert.deepEqual(updated.environmentRoots, {
+        [EnvironmentId.make("environment-linked")]: "/srv/project",
+      });
       assert.equal(updated.createdAt, created.createdAt);
       assert.isTrue(updated.autoPull);
       assert.deepEqual(updated.projectIcon, { kind: "emoji", emoji: "🦊" });
@@ -307,6 +314,7 @@ it.layer(layerTest)("ProjectService", (it) => {
       assert.equal(Option.getOrThrow(byWorkspace).id, projectId);
       assert.isTrue(Option.getOrThrow(byId).autoPull);
       assert.deepEqual(Option.getOrThrow(byId).projectIcon, updated.projectIcon);
+      assert.deepEqual(Option.getOrThrow(byId).environmentRoots, updated.environmentRoots);
       assert.equal(Option.getOrThrow(byId).faviconPath, updated.faviconPath);
       assert.equal(Option.getOrThrow(byId).defaultThreadEnvMode, "worktree");
       const reset = yield* service.update({

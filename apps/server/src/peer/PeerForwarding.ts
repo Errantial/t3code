@@ -1,7 +1,9 @@
 import {
   type EnvironmentId,
+  OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
   type OrchestratorMcpEnvironmentLinksResult,
+  type ProjectId,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadInput,
@@ -20,12 +22,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
-
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { readCaller, unavailable } from "../mcp/threadAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 
@@ -117,6 +120,8 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const projects = yield* ProjectService.ProjectService;
+  const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
 
   /**
    * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the
@@ -162,6 +167,62 @@ const make = Effect.gen(function* () {
       code: "runtime_mode_escalation_denied",
       message: `Linked environment "${label}" was linked with ${access} access, so work there cannot run in ${requested}. Omit runtimeMode to run it at a mode up to ${access}, or link it again with broader access.`,
     });
+  });
+
+  /**
+   * A launch that names a project here but no explicit repository key travels
+   * as that project's canonical repository key, never as a local id. An id the
+   * peer owns is left alone; the peer refuses repository keys it cannot match.
+   */
+  const placeLaunch = Effect.fn("PeerForwarding.placeLaunch")(function* (
+    scope: Scope,
+    params: unknown,
+  ) {
+    // A caller without orchestration access is refused by the normal path;
+    // do not touch project services before that check.
+    if (!scope.capabilities.has("orchestration")) return params;
+    const input = params as {
+      readonly projectId?: ProjectId;
+      readonly repositoryKey?: string;
+      readonly scratch?: boolean;
+    };
+    if (input.repositoryKey !== undefined) {
+      if (input.projectId !== undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Pass projectId or repositoryKey, not both.",
+        });
+      }
+      return input;
+    }
+    if (input.scratch === true) return input;
+    let projectId = input.projectId;
+    if (projectId === undefined && scope.thread !== undefined) {
+      const shell = yield* threads
+        .getThreadShell(scope.thread.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      projectId = shell?.projectId;
+    }
+    if (projectId === undefined) return input;
+    const looked = yield* Effect.result(projects.getById(projectId));
+    if (looked._tag === "Failure") {
+      return yield* new OrchestratorMcpFailure({
+        code: "orchestration_error",
+        message:
+          "Could not read this project to resolve its repository key. Pass repositoryKey explicitly or retry.",
+      });
+    }
+    if (Option.isNone(looked.success)) return input;
+    const identity = yield* repositoryIdentities.resolve(looked.success.value.workspaceRoot);
+    const key = identity?.canonicalKey;
+    if (key === undefined) {
+      return yield* new OrchestratorMcpFailure({
+        code: "repository_identity_missing",
+        message: "This project has no repository identity to match on the target. Pass projectId.",
+      });
+    }
+    const { projectId: _projectId, ...rest } = input;
+    return { ...rest, repositoryKey: key };
   });
 
   /** Tool and contract schemas are plain data: they encode and decode without services. */
@@ -269,19 +330,42 @@ const make = Effect.gen(function* () {
     ): Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure> =>
       forward(scope, tool.name, tool.parametersSchema, tool.successSchema, environmentId, args);
     const newest = newestPage(tool.name, params);
-    const forwarded: Effect.Effect<
-      Tool.Success<typeof tool>,
-      OrchestratorMcpFailure
-    > = tool.name === "t3_thread_wait"
-      ? (waitForThread(
-          scope,
-          environmentId,
-          params as OrchestratorMcpThreadWaitInput,
-        ) as Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure>)
-      : newest === undefined
-        ? forwardTool(params)
-        : readNewestOrRetry(forwardTool, newest, params);
-    return Effect.andThen(requireEnabled, forwarded);
+    return Effect.andThen(
+      requireEnabled,
+      Effect.gen(function* () {
+        const placed =
+          tool.name === "t3_thread_launch" ? yield* placeLaunch(scope, params) : params;
+        const placedRepositoryKey =
+          typeof (placed as { readonly repositoryKey?: unknown }).repositoryKey === "string"
+            ? (placed as { readonly repositoryKey: string }).repositoryKey
+            : undefined;
+        if (placedRepositoryKey !== undefined) {
+          const { limits } = yield* forwardingCaller(scope);
+          const capabilities = yield* peers.call({
+            environmentId,
+            tool: "orchestrator_capabilities",
+            arguments: { environmentId },
+            limits,
+            success: OrchestratorMcpCapabilitiesResult,
+          });
+          if (capabilities.contracts?.includes("thread-placement-v1") !== true) {
+            return yield* new OrchestratorMcpFailure({
+              code: "target_capability_missing",
+              message: `The linked environment ${environmentId} cannot place a thread by repository key. Update it to a build with the thread-placement-v1 contract, or pass projectId from t3_project_list there.`,
+            });
+          }
+        }
+        return yield* tool.name === "t3_thread_wait"
+          ? (waitForThread(
+              scope,
+              environmentId,
+              placed as OrchestratorMcpThreadWaitInput,
+            ) as Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure>)
+          : newest === undefined
+            ? forwardTool(placed)
+            : readNewestOrRetry(forwardTool, newest, placed);
+      }),
+    );
   };
 
   /**
