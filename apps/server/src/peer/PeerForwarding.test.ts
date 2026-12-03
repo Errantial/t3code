@@ -954,18 +954,16 @@ it.effect("places a launch by the caller project's repository key", () => {
     Layer.mock(PeerLinks.PeerLinks)({ enabled: Effect.succeed(true) }),
     Layer.mock(ProjectService.ProjectService)({
       getById: () =>
-        Effect.succeed(
-          Option.some({
-            id: localProjectId,
-            title: "app",
-            workspaceRoot: "/work/caller",
-            defaultModelSelection: null,
-            scripts: [],
-            createdAt: "2026-01-01T00:00:00.000Z",
-            updatedAt: "2026-01-01T00:00:00.000Z",
-            deletedAt: null,
-          }),
-        ),
+        Effect.succeedSome({
+          id: localProjectId,
+          title: "app",
+          workspaceRoot: "/work/caller",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null,
+        }),
     }),
     Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
       resolve: () => Effect.succeed({ canonicalKey: "github.com/acme/app" } as never),
@@ -1021,18 +1019,16 @@ it.effect("refuses a launch when the caller project has no repository identity",
     Layer.mock(PeerLinks.PeerLinks)({ enabled: Effect.succeed(true) }),
     Layer.mock(ProjectService.ProjectService)({
       getById: () =>
-        Effect.succeed(
-          Option.some({
-            id: localProjectId,
-            title: "app",
-            workspaceRoot: "/work/no-identity",
-            defaultModelSelection: null,
-            scripts: [],
-            createdAt: "2026-01-01T00:00:00.000Z",
-            updatedAt: "2026-01-01T00:00:00.000Z",
-            deletedAt: null,
-          }),
-        ),
+        Effect.succeedSome({
+          id: localProjectId,
+          title: "app",
+          workspaceRoot: "/work/no-identity",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          deletedAt: null,
+        }),
     }),
     Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
       resolve: () => Effect.succeed(null),

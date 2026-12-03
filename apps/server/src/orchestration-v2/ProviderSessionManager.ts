@@ -2791,14 +2791,14 @@ export const layerWithOptions = (
                         ),
                   ),
                 ),
-                () =>
-                  Effect.gen(function* () {
-                    const operationId = admissionOperationId(
-                      providerSessionId,
-                      input.providerThread.id,
-                      input.runOrdinal,
-                      openGeneration,
-                    );
+                () => {
+                  const operationId = admissionOperationId(
+                    providerSessionId,
+                    input.providerThread.id,
+                    input.runOrdinal,
+                    openGeneration,
+                  );
+                  return Effect.gen(function* () {
                     if (operationConcurrency !== undefined) {
                       // Marked busy above, so a queued turn cannot be released as idle while it
                       // waits. The wait stays interruptible so Stop can cancel a queued start.
@@ -2842,7 +2842,8 @@ export const layerWithOptions = (
                   }).pipe(
                     // An interrupt can land after the lease was taken but before the turn ends.
                     Effect.onInterrupt(() => releaseOperationAdmission(operationId)),
-                  ),
+                  );
+                },
                 (_, exit) =>
                   Exit.isFailure(exit)
                     ? observeActivity(

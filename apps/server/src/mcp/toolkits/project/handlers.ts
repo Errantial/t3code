@@ -519,6 +519,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message:
               "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
           });
+        const selected = modelSelection;
         if (input.effort !== undefined && !replaying) {
           const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
           const effortCwd =
@@ -526,16 +527,16 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               ? workspaceStrategy.worktreePath
               : project?.workspaceRoot;
           const provider = OrchestrationMcp.withWorkspaceModels(providers, effortCwd).find(
-            (candidate) => candidate.instanceId === modelSelection.instanceId,
+            (candidate) => candidate.instanceId === selected.instanceId,
           );
           const descriptorModel =
             provider === undefined
               ? undefined
-              : OrchestrationMcp.advertisedModel(provider, modelSelection.model);
+              : OrchestrationMcp.advertisedModel(provider, selected.model);
           const effort = yield* resolveEffortSelection({
             effort: input.effort,
-            model: modelSelection.model,
-            instanceId: modelSelection.instanceId,
+            model: selected.model,
+            instanceId: selected.instanceId,
             descriptors: descriptorModel?.capabilities?.optionDescriptors,
             selections: input.modelSelection?.options,
           });

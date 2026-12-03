@@ -353,7 +353,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         yield* refuseAgentModePick({
           callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
           picked: adjusted.selection.options,
-          descriptors,
+          descriptors: descriptors ?? [],
           held:
             thread.modelSelection.instanceId === adjusted.selection.instanceId
               ? thread.modelSelection.options

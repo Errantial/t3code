@@ -324,7 +324,7 @@ it.effect("upgrades a v1.2.2 fork database whose trailing ids main reused", () =
     `;
     assert.deepStrictEqual(
       history.map((row) => [row.migration_id, row.name]),
-      migrationManifest,
+      migrationManifest as Array<[number, string]>,
     );
     const roots = yield* sql<{ readonly environment_roots_json: string }>`
       SELECT environment_roots_json FROM projection_projects WHERE project_id = 'fleet-project'

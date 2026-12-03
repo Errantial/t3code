@@ -193,7 +193,8 @@ const handlers = {
         )
         .sort((left, right) => {
           const rankOf = (thread: (typeof shells)[number]) =>
-            thread.hasActionableProposedPlan
+            (thread as { readonly hasActionableProposedPlan?: boolean })
+              .hasActionableProposedPlan === true
               ? 0
               : thread.status === "failed" || thread.status === "waiting"
                 ? 0
@@ -248,7 +249,8 @@ const handlers = {
       const attention = digestAttention(
         projection.runs,
         pending,
-        projection.thread.hasActionableProposedPlan,
+        (projection.thread as { readonly hasActionableProposedPlan?: boolean })
+          .hasActionableProposedPlan === true,
       );
       const lastAssistant = [...projection.messages]
         .reverse()

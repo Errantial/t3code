@@ -190,6 +190,10 @@
     "./server/usageLimits": {
       "types": "./src/server/usageLimits.ts",
       "import": "./src/server/usageLimits.ts"
+    },
+    "./server/turnContext": {
+      "types": "./src/server/turnContext.ts",
+      "import": "./src/server/turnContext.ts"
     }
   },
   "scripts": {

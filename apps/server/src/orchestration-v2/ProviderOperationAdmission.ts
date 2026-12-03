@@ -97,53 +97,61 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const limit = Math.max(1, Math.floor(input.supportedConcurrency));
         const ready = yield* Deferred.make<void>();
-        const admission = yield* Ref.modify(state, (current) => {
-          const existing = current.buckets.get(input.key);
-          const bucket = existing ?? {
-            limit,
-            active: new Map<string, string>(),
-            waiting: [],
-          };
-          if (bucket.active.has(input.operationId)) {
+        type AdmissionDecision = {
+          readonly admitted: boolean;
+          readonly newlyAdmitted: ReadonlyArray<Waiter>;
+          readonly ownsLease: boolean;
+        };
+        const admission = yield* Ref.modify(
+          state,
+          (current): readonly [AdmissionDecision, AdmissionState] => {
+            const existing = current.buckets.get(input.key);
+            const bucket = existing ?? {
+              limit,
+              active: new Map<string, string>(),
+              waiting: [],
+            };
+            if (bucket.active.has(input.operationId)) {
+              return [
+                {
+                  admitted: true,
+                  newlyAdmitted: [] as ReadonlyArray<Waiter>,
+                  ownsLease: false,
+                },
+                current,
+              ] as const;
+            }
+            const ownerActive = Array.from(bucket.active.values()).includes(input.ownerKey);
+            if (bucket.active.size < bucket.limit && bucket.waiting.length === 0 && !ownerActive) {
+              const buckets = new Map(current.buckets);
+              buckets.set(input.key, {
+                ...bucket,
+                active: new Map(bucket.active).set(input.operationId, input.ownerKey),
+              });
+              return [
+                { admitted: true, newlyAdmitted: [] as ReadonlyArray<Waiter>, ownsLease: true },
+                { buckets },
+              ] as const;
+            }
+            const buckets = new Map(current.buckets);
+            const [nextBucket, newlyAdmitted] = dispatch({
+              ...bucket,
+              waiting: [
+                ...bucket.waiting,
+                { operationId: input.operationId, ownerKey: input.ownerKey, ready },
+              ],
+            });
+            buckets.set(input.key, nextBucket);
             return [
               {
-                admitted: true,
-                newlyAdmitted: [] as ReadonlyArray<Waiter>,
-                ownsLease: false,
+                admitted: nextBucket.active.has(input.operationId),
+                newlyAdmitted,
+                ownsLease: true,
               },
-              current,
-            ] as const;
-          }
-          const ownerActive = Array.from(bucket.active.values()).includes(input.ownerKey);
-          if (bucket.active.size < bucket.limit && bucket.waiting.length === 0 && !ownerActive) {
-            const buckets = new Map(current.buckets);
-            buckets.set(input.key, {
-              ...bucket,
-              active: new Map(bucket.active).set(input.operationId, input.ownerKey),
-            });
-            return [
-              { admitted: true, newlyAdmitted: [] as ReadonlyArray<Waiter>, ownsLease: true },
               { buckets },
             ] as const;
-          }
-          const buckets = new Map(current.buckets);
-          const [nextBucket, newlyAdmitted] = dispatch({
-            ...bucket,
-            waiting: [
-              ...bucket.waiting,
-              { operationId: input.operationId, ownerKey: input.ownerKey, ready },
-            ],
-          });
-          buckets.set(input.key, nextBucket);
-          return [
-            {
-              admitted: nextBucket.active.has(input.operationId),
-              newlyAdmitted,
-              ownsLease: true,
-            },
-            { buckets },
-          ] as const;
-        });
+          },
+        );
         yield* Effect.forEach(
           admission.newlyAdmitted.filter((waiter) => waiter.operationId !== input.operationId),
           (waiter) => Deferred.succeed(waiter.ready, undefined),

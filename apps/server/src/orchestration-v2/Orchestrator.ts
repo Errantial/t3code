@@ -5562,6 +5562,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
+            ...(command.savedAt === undefined
+              ? {}
+              : {
+                  savedAt:
+                    command.savedAt === null
+                      ? null
+                      : (thread.savedAt ?? DateTime.makeUnsafe(command.savedAt)),
+                }),
             updatedAt: now,
           };
         }

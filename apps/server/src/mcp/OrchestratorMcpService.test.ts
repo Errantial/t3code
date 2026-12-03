@@ -5901,8 +5901,8 @@ describe("OrchestratorMcpService thread lookup", () => {
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
         return yield* mcp.waitForThread(client, { threadId: bareId });
       }).pipe(Effect.provide(service([launched], sent)), Effect.flip);
-      assert.equal(send.code, "thread_not_found");
-      assert.equal(wait.code, "thread_not_found");
+      assert.equal((send as { readonly code?: string }).code, "thread_not_found");
+      assert.equal((wait as { readonly code?: string }).code, "thread_not_found");
     }),
   );
 

@@ -85,6 +85,9 @@ import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import * as DigestHandlers from "./toolkits/digest/handlers.ts";
+import * as SavedHandlers from "./toolkits/saved/handlers.ts";
+import * as InstructionHandlers from "./toolkits/instruction/handlers.ts";
+import * as InstructionService from "../instructions/InstructionService.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -1572,6 +1575,11 @@ const layerThemeToolkit = toolkitRegistration(ThemeToolkit, ThemeHandlers.layer)
 export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHandlers.layer);
 
 const layerDigestToolkit = toolkitRegistration(DigestHandlers.DigestToolkit, DigestHandlers.layer);
+const layerSavedToolkit = toolkitRegistration(SavedHandlers.SavedToolkit, SavedHandlers.layer);
+const layerInstructionToolkit = toolkitRegistration(
+  InstructionHandlers.InstructionToolkit,
+  InstructionHandlers.layer,
+).pipe(Layer.provide(InstructionService.layer));
 
 // Reports may name any tool this server advertises, read when a report arrives.
 const layerFeedbackToolkit = toolkitRegistration(FeedbackToolkit, FeedbackHandlers.layer).pipe(
@@ -1649,6 +1657,8 @@ export const layerTools = Layer.mergeAll(
   layerAttachmentToolkit,
   layerProjectRegistration,
   layerDigestToolkit,
+  layerSavedToolkit,
+  layerInstructionToolkit,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,
