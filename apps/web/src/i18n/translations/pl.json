@@ -11572,6 +11572,8 @@
   ],
   "92347683e33e9f02": "Przekieruj na ten komputer, dla dowolnej aplikacji tutaj",
   "3c7763243445b28d": "Zatrzymaj serwer",
+  "6ddd153b784f85cb": ["Last turn averaged ", ["_gt_1"]],
+  "4e7ee80f9f964db9": [["_gt_1"], " output tokens over ", ["_gt_2"], "s, including tool time"],
   "98221e86b713e652": "Sprawdzanie…",
   "82bae19370780d87": "Sprawdź ponownie",
   "16a8dea865f34121": "Projekt docelowy",

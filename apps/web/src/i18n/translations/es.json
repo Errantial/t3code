@@ -10585,6 +10585,8 @@
   ],
   "92347683e33e9f02": "Reenviar a este equipo, para cualquier app aquí",
   "3c7763243445b28d": "Detener servidor",
+  "6ddd153b784f85cb": ["Last turn averaged ", ["_gt_1"]],
+  "4e7ee80f9f964db9": [["_gt_1"], " output tokens over ", ["_gt_2"], "s, including tool time"],
   "98221e86b713e652": "Comprobando…",
   "82bae19370780d87": "Volver a comprobar",
   "16a8dea865f34121": "Proyecto de destino",
