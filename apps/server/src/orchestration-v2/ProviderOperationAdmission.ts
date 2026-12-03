@@ -106,7 +106,11 @@ export const make = Effect.gen(function* () {
           };
           if (bucket.active.has(input.operationId)) {
             return [
-              { admitted: true, newlyAdmitted: [] as ReadonlyArray<Waiter> },
+              {
+                admitted: true,
+                newlyAdmitted: [] as ReadonlyArray<Waiter>,
+                ownsLease: false,
+              },
               current,
             ] as const;
           }
@@ -118,7 +122,7 @@ export const make = Effect.gen(function* () {
               active: new Map(bucket.active).set(input.operationId, input.ownerKey),
             });
             return [
-              { admitted: true, newlyAdmitted: [] as ReadonlyArray<Waiter> },
+              { admitted: true, newlyAdmitted: [] as ReadonlyArray<Waiter>, ownsLease: true },
               { buckets },
             ] as const;
           }
@@ -135,6 +139,7 @@ export const make = Effect.gen(function* () {
             {
               admitted: nextBucket.active.has(input.operationId),
               newlyAdmitted,
+              ownsLease: true,
             },
             { buckets },
           ] as const;
@@ -151,8 +156,10 @@ export const make = Effect.gen(function* () {
         }
         let released = false;
         return {
+          // A duplicate acquisition shares the original lease; releasing the duplicate must
+          // not free capacity the original operation still holds.
           release: Effect.suspend(() => {
-            if (released) return Effect.void;
+            if (!admission.ownsLease || released) return Effect.void;
             released = true;
             return releaseOperation(input.key, input.operationId);
           }),

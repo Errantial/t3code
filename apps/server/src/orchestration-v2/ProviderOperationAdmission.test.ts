@@ -172,3 +172,40 @@ it.effect("release is idempotent", () =>
     yield* second.release;
   }),
 );
+
+it.effect("a duplicate acquisition shares the original lease", () =>
+  Effect.gen(function* () {
+    const admission = yield* ProviderOperationAdmission.make;
+    const first = yield* admission.acquire({
+      key: "driver:test",
+      supportedConcurrency: 1,
+      operationId: "same",
+      ownerKey: "same",
+    });
+    const duplicate = yield* admission.acquire({
+      key: "driver:test",
+      supportedConcurrency: 1,
+      operationId: "same",
+      ownerKey: "same",
+    });
+    const waiting = yield* Deferred.make<void>();
+    const other = yield* admission
+      .acquire({
+        key: "driver:test",
+        supportedConcurrency: 1,
+        operationId: "other",
+        ownerKey: "other",
+      })
+      .pipe(
+        Effect.tap(() => Deferred.succeed(waiting, undefined)),
+        Effect.forkChild,
+      );
+    yield* duplicate.release;
+    yield* Effect.yieldNow;
+    assert.isTrue(Option.isNone(yield* Deferred.poll(waiting)));
+    yield* first.release;
+    yield* Deferred.await(waiting);
+    const otherLease = yield* Fiber.join(other);
+    yield* otherLease.release;
+  }),
+);

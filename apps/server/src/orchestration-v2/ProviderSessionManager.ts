@@ -672,7 +672,9 @@ export const layerWithOptions = (
         providerSessionId: ProviderSessionId,
         providerThreadId: ProviderThreadId,
         runOrdinal: number,
-      ) => `${providerSessionId}\u0000${providerThreadId}\u0000${runOrdinal}`;
+        openGeneration: number,
+      ) =>
+        `${providerSessionId}\u0000${providerThreadId}\u0000${runOrdinal}\u0000${openGeneration}`;
       const releaseOperationAdmission = (operationId: string) =>
         Ref.modify(operationAdmissionLeases, (current) => {
           const lease = current.get(operationId);
@@ -1706,7 +1708,6 @@ export const layerWithOptions = (
               onSome: (entry) =>
                 Effect.gen(function* () {
                   yield* Deferred.succeed(entry.operationAdmissionClosed, undefined);
-                  yield* releaseSessionOperationAdmissions(input.providerSessionId);
                   const detachedThread =
                     input.detachedThreadId === undefined
                       ? {}
@@ -1745,6 +1746,9 @@ export const layerWithOptions = (
                     providerSessionId: input.providerSessionId,
                     reason: input.reason,
                   });
+                  // Free the provider's capacity only after its process is gone, so a
+                  // replacement cannot overlap a turn that is still winding down.
+                  yield* releaseSessionOperationAdmissions(input.providerSessionId);
                   const records = {
                     entry,
                     reason: input.reason,
@@ -2717,6 +2721,7 @@ export const layerWithOptions = (
         runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
         operationConcurrency: ProviderOperationConcurrencyPolicy | undefined,
         operationAdmissionClosed: Deferred.Deferred<void>,
+        openGeneration: number,
         eventSubscribers: Ref.Ref<
           ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
         >,
@@ -2759,87 +2764,90 @@ export const layerWithOptions = (
             ),
             Effect.andThen(
               Effect.acquireUseRelease(
-                Effect.gen(function* () {
-                  const operationId = admissionOperationId(
-                    providerSessionId,
-                    input.providerThread.id,
-                    input.runOrdinal,
-                  );
-                  if (operationConcurrency !== undefined) {
-                    const lease = yield* operationAdmission
-                      .acquire({
-                        key: providerOperationConcurrencyKey({
-                          policy: operationConcurrency,
-                          driverKind: runtime.driver,
-                          instanceId: runtime.instanceId,
-                        }),
-                        supportedConcurrency: operationConcurrency.supportedConcurrency,
-                        operationId,
-                        ownerKey: `${providerSessionId}\u0000${input.providerThread.id}`,
-                      })
-                      .pipe(
-                        Effect.raceFirst(
-                          Deferred.await(operationAdmissionClosed).pipe(
-                            Effect.andThen(Effect.interrupt),
-                          ),
-                        ),
-                      );
-                    yield* Ref.update(operationAdmissionLeases, (current) =>
-                      new Map(current).set(operationId, {
-                        providerSessionId,
-                        release: lease.release,
-                      }),
-                    );
-                  }
-                  yield* markBusy(
-                    providerSessionId,
-                    busyTurnKey(input.providerThread.id, input.runOrdinal),
-                    runtime,
-                  ).pipe(
-                    Effect.catchCause((cause) =>
-                      Effect.logWarning("orchestration-v2.driver-session.activity-failed", {
-                        providerSessionId,
-                        cause,
-                      }).pipe(Effect.as(true)),
-                    ),
-                    // A release between attach and markBusy leaves nothing to mark: fail the
-                    // start instead of running it on a runtime being torn down.
-                    Effect.flatMap((marked) =>
-                      marked
-                        ? Effect.void
-                        : Effect.fail(
-                            new ProviderAdapter.ProviderAdapterTurnStartError({
-                              driver: runtime.driver,
-                              threadId: input.threadId,
-                              providerThreadId: input.providerThread.id,
-                              runId: input.runId,
-                              cause: "The provider session was released while the turn started.",
-                            }),
-                          ),
-                    ),
-                    Effect.onError(() => releaseOperationAdmission(operationId)),
-                  );
-                  return operationId;
-                }),
-                run,
-                (operationId, exit) =>
-                  Exit.isFailure(exit)
-                    ? releaseOperationAdmission(operationId).pipe(
-                        Effect.andThen(
-                          observeActivity(
-                            providerSessionId,
-                            markIdle(providerSessionId, input.providerThread.id, input.runOrdinal),
-                          ),
-                        ),
-                        // A failed start can leave its native thread gone (Claude rejecting a
-                        // resume), so the next start must ask the adapter to resume it again.
-                        Effect.andThen(
-                          forgetProviderThreadLoaded({
-                            providerSessionId,
+                markBusy(
+                  providerSessionId,
+                  busyTurnKey(input.providerThread.id, input.runOrdinal),
+                  runtime,
+                ).pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("orchestration-v2.driver-session.activity-failed", {
+                      providerSessionId,
+                      cause,
+                    }).pipe(Effect.as(true)),
+                  ),
+                  // A release between attach and markBusy leaves nothing to mark: fail the
+                  // start instead of running it on a runtime being torn down.
+                  Effect.flatMap((marked) =>
+                    marked
+                      ? Effect.void
+                      : Effect.fail(
+                          new ProviderAdapter.ProviderAdapterTurnStartError({
+                            driver: runtime.driver,
                             threadId: input.threadId,
-                            runtime,
+                            providerThreadId: input.providerThread.id,
+                            runId: input.runId,
+                            cause: "The provider session was released while the turn started.",
                           }),
                         ),
+                  ),
+                ),
+                () =>
+                  Effect.gen(function* () {
+                    const operationId = admissionOperationId(
+                      providerSessionId,
+                      input.providerThread.id,
+                      input.runOrdinal,
+                      openGeneration,
+                    );
+                    if (operationConcurrency !== undefined) {
+                      // Marked busy above, so a queued turn cannot be released as idle while it
+                      // waits. The wait stays interruptible so Stop can cancel a queued start.
+                      const lease = yield* operationAdmission
+                        .acquire({
+                          key: providerOperationConcurrencyKey({
+                            policy: operationConcurrency,
+                            driverKind: runtime.driver,
+                            instanceId: runtime.instanceId,
+                          }),
+                          supportedConcurrency: operationConcurrency.supportedConcurrency,
+                          operationId,
+                          ownerKey: `${providerSessionId}\u0000${input.providerThread.id}`,
+                        })
+                        .pipe(
+                          Effect.raceFirst(
+                            Deferred.await(operationAdmissionClosed).pipe(
+                              Effect.andThen(Effect.interrupt),
+                            ),
+                          ),
+                        );
+                      yield* Ref.update(operationAdmissionLeases, (current) =>
+                        new Map(current).set(operationId, {
+                          providerSessionId,
+                          release: lease.release,
+                        }),
+                      );
+                    }
+                    const exit = yield* Effect.exit(run());
+                    if (Exit.isFailure(exit)) {
+                      yield* releaseOperationAdmission(operationId);
+                      // A failed start can leave its native thread gone (Claude rejecting a
+                      // resume), so the next start must ask the adapter to resume it again.
+                      yield* forgetProviderThreadLoaded({
+                        providerSessionId,
+                        threadId: input.threadId,
+                        runtime,
+                      });
+                    }
+                    return yield* exit;
+                  }).pipe(
+                    // An interrupt can land after the lease was taken but before the turn ends.
+                    Effect.onInterrupt(() => releaseOperationAdmission(operationId)),
+                  ),
+                (_, exit) =>
+                  Exit.isFailure(exit)
+                    ? observeActivity(
+                        providerSessionId,
+                        markIdle(providerSessionId, input.providerThread.id, input.runOrdinal),
                       )
                     : Effect.void,
               ),
@@ -3325,6 +3333,7 @@ export const layerWithOptions = (
                       entry.runtime.providerSessionId,
                       event.providerThreadId,
                       event.runOrdinal,
+                      entry.openGeneration,
                     ),
                   ).pipe(
                     Effect.andThen(
@@ -3598,6 +3607,19 @@ export const layerWithOptions = (
 
               const adapter = yield* lookupAdapter(target);
               yield* checkDriver(target, adapter.driver);
+              const operationConcurrency =
+                registry.getOperationConcurrency === undefined
+                  ? undefined
+                  : yield* registry.getOperationConcurrency(input.modelSelection.instanceId).pipe(
+                      Effect.mapError(
+                        (cause) =>
+                          new ProviderSessionOpenError({
+                            instanceId: input.modelSelection.instanceId,
+                            providerSessionId: input.providerSessionId,
+                            cause,
+                          }),
+                      ),
+                    );
               const openedWithLinkedEnvironments = yield* readLinkedEnvironments;
               const prepared = yield* prepareMcpSession(
                 input.threadId,
@@ -3673,24 +3695,13 @@ export const layerWithOptions = (
               const eventSubscribers = yield* Ref.make<
                 ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
               >(new Map());
-              const operationConcurrency =
-                registry.getOperationConcurrency === undefined
-                  ? undefined
-                  : yield* registry.getOperationConcurrency(input.modelSelection.instanceId).pipe(
-                      Effect.mapError(
-                        (cause) =>
-                          new ProviderSessionOpenError({
-                            instanceId: input.modelSelection.instanceId,
-                            providerSessionId: input.providerSessionId,
-                            cause,
-                          }),
-                      ),
-                    );
               const operationAdmissionClosed = yield* Deferred.make<void>();
+              const openGeneration = yield* Ref.updateAndGet(openGenerations, (last) => last + 1);
               const exposedRuntime = decorateRuntime(
                 runtime,
                 operationConcurrency,
                 operationAdmissionClosed,
+                openGeneration,
                 eventSubscribers,
               );
               const entry: LiveSessionEntry = {
@@ -3711,7 +3722,7 @@ export const layerWithOptions = (
                 requestEventPermit: yield* Semaphore.make(1),
                 operationAdmissionClosed,
                 scope: sessionScope,
-                openGeneration: yield* Ref.updateAndGet(openGenerations, (last) => last + 1),
+                openGeneration,
                 idleGeneration: 0,
                 busyTurns: new Set(),
                 idleFiber: null,
