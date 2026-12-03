@@ -87,3 +87,38 @@ describe("formatTokensPerSecond", () => {
     expect(formatTokensPerSecond(42.26)).toBe("42.3 tok/s");
   });
 });
+
+it("ignores native child turns and local-command usage", () => {
+  const parent = {
+    status: "completed" as const,
+    startedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+    completedAt: DateTime.makeUnsafe("2026-01-01T00:00:10Z"),
+    providerThreadId: "root",
+    turnTokenUsage: {
+      usageStatus: "complete" as const,
+      usageScope: "main_agent" as const,
+      hasSubagents: false,
+      inputTokens: 10,
+      outputTokens: 100,
+    },
+  };
+  const child = {
+    ...parent,
+    startedAt: DateTime.makeUnsafe("2026-01-01T00:00:20Z"),
+    completedAt: DateTime.makeUnsafe("2026-01-01T00:00:30Z"),
+    providerThreadId: "child",
+    turnTokenUsage: { ...parent.turnTokenUsage, outputTokens: 500 },
+  };
+  expect(deriveTokenThroughput([parent, child] as never, "root")?.outputTokens).toBe(100);
+  expect(
+    deriveTokenThroughput(
+      [
+        {
+          ...parent,
+          turnTokenUsage: { ...parent.turnTokenUsage, localCommand: true },
+        },
+      ] as never,
+      "root",
+    ),
+  ).toBeNull();
+});

@@ -2,7 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 
 import { deriveTokenThroughput, formatTokensPerSecond } from "~/lib/tokenThroughput";
-import { useThreadProjection } from "../../state/entities";
+import { useQuietThreadProjection } from "../../state/entities";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useThreadTokenRatePreference } from "./threadTokenRatePreference";
 
@@ -12,9 +12,12 @@ import { useThreadTokenRatePreference } from "./threadTokenRatePreference";
  */
 function useThreadTokenRate(threadRef: ScopedThreadRef | null | undefined) {
   const { enabled, setEnabled } = useThreadTokenRatePreference(threadRef ?? null);
-  const providerTurns = useThreadProjection(enabled ? (threadRef ?? null) : null)?.projection
-    .providerTurns;
-  const throughput = enabled && providerTurns ? deriveTokenThroughput(providerTurns) : null;
+  const projection = useQuietThreadProjection(enabled ? (threadRef ?? null) : null)?.projection;
+  const providerTurns = projection?.providerTurns;
+  const throughput =
+    enabled && providerTurns
+      ? deriveTokenThroughput(providerTurns, projection?.thread.activeProviderThreadId)
+      : null;
   return { enabled, setEnabled, throughput };
 }
 

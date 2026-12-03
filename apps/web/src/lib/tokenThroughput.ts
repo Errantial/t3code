@@ -29,10 +29,17 @@ function toEpochMs(value: ThroughputTurn["startedAt"]): number | null {
  */
 export function deriveTokenThroughput(
   turns: ReadonlyArray<ThroughputTurn>,
+  providerThreadId?: string | null,
 ): TokenThroughput | null {
   let latest: { readonly startedMs: number; readonly turn: ThroughputTurn } | null = null;
   for (const turn of turns) {
     if (turn.status !== "completed") continue;
+    // Native child turns share the projection but not the main agent's rate.
+    if (
+      providerThreadId != null &&
+      (turn as { readonly providerThreadId?: string }).providerThreadId !== providerThreadId
+    )
+      continue;
     const startedMs = toEpochMs(turn.startedAt);
     if (startedMs === null) continue;
     // Ties go to the later entry, matching latestProviderTurnTokenUsage.
@@ -41,7 +48,13 @@ export function deriveTokenThroughput(
   if (latest === null) return null;
 
   const usage = latest.turn.turnTokenUsage;
-  if (usage === undefined || usage.usageStatus !== "complete" || usage.hasSubagents) return null;
+  if (
+    usage === undefined ||
+    usage.usageStatus !== "complete" ||
+    usage.hasSubagents ||
+    usage.localCommand === true
+  )
+    return null;
   const completedMs = toEpochMs(latest.turn.completedAt);
   if (completedMs === null) return null;
   const elapsedMs = completedMs - latest.startedMs;
