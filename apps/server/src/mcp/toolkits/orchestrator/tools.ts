@@ -275,7 +275,7 @@ const SwarmCancelTool = Tool.make("swarm_cancel", {
     "Cancel every running app-owned swarm member in this thread. Optional `keys` limits it to those member task ids.",
   parameters: Schema.Struct({
     threadId: Schema.optional(ThreadId),
-    taskIds: Schema.optional(Schema.Array(NodeId)),
+    taskIds: Schema.Array(NodeId),
   }),
   success: Schema.Struct({ threadId: ThreadId, cancelled: Schema.Array(NodeId) }),
   failure: OrchestratorMcpFailure,

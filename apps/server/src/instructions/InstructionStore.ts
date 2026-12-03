@@ -187,6 +187,12 @@ export class InstructionStore {
     for (const target of sync.targets) {
       const path = this.resolveTarget(target);
       if (path === null) continue;
+      // Never overwrite a file this store did not write, or one edited since its last write.
+      if (NodeFS.existsSync(path)) {
+        const lastWrittenHash = written[path] ?? "";
+        const actual = sha256(NodeFS.readFileSync(path, "utf8"));
+        if (lastWrittenHash === "" || actual !== lastWrittenHash) continue;
+      }
       const body = generated(file.content, file);
       NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
       const temporary = `${path}.${process.pid}.tmp`;
@@ -446,7 +452,11 @@ const storesByRoot = new Map<string, InstructionStore>();
 export const instructionStoreFor = (root: string): InstructionStore => {
   let store = storesByRoot.get(root);
   if (store === undefined) {
-    store = new InstructionStore(root);
+    const idPath = NodePath.join(root, "..", "userdata", "environment-id");
+    const environmentId = NodeFS.existsSync(idPath)
+      ? NodeFS.readFileSync(idPath, "utf8").trim() || undefined
+      : undefined;
+    store = new InstructionStore(root, undefined, environmentId);
     storesByRoot.set(root, store);
   }
   return store;

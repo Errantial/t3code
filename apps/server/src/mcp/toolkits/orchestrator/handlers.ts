@@ -147,13 +147,13 @@ const handlers = {
               new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
           ),
         );
-      const wanted = input.taskIds === undefined ? undefined : new Set(input.taskIds);
+      const wanted = new Set(input.taskIds);
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const candidates = subagents.filter(
         (member) =>
           member.origin === "app_owned" &&
-          (wanted === undefined || wanted.has(member.id)) &&
+          wanted.has(member.id) &&
           (member.status === "running" || member.status === "pending"),
       );
       for (const member of candidates) {
