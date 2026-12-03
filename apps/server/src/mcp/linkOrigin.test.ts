@@ -188,11 +188,13 @@ const layerTools = Layer.mergeAll(
       ),
     ),
   ),
-  Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
   Layer.provide(
-    Layer.mock(ServerEnvironment.ServerEnvironment)({
-      getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:link-origin")),
-    }),
+    Layer.merge(
+      Layer.mock(PeerLinks.PeerLinks)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({
+        getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:link-origin")),
+      }),
+    ),
   ),
   Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
   Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),

@@ -1,5 +1,7 @@
 import {
+  OrchestratorMcpEffort,
   OrchestratorMcpEnvironmentTarget,
+  EnvironmentId,
   ScheduledTaskId,
   ScheduledTask,
   OrchestrationSearchThreadsInput,
@@ -161,6 +163,12 @@ const ThreadConfigureTool = Tool.make("t3_thread_configure", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     modelSelection: Schema.optional(ModelSelection),
+    effort: Schema.optional(
+      OrchestratorMcpEffort.annotate({
+        description:
+          "Reasoning level for the selected model, such as 'high'. Shorthand for its effort option; not with `modelSelection.options` setting the same option.",
+      }),
+    ),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
   dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],
@@ -196,11 +204,13 @@ const ThreadTransferTool = Tool.make("t3_thread_transfer", {
 const ThreadSearchTool = Tool.make("t3_thread_search", {
   ...commandTool,
   description:
-    "Search active threads by title, branch, PR, project, then message text. Skips subagent threads. `projectId`: one project, else yours, else all outside a thread. Not exhaustive.",
+    "Search threads by title, branch, PR, project, then message text. Skips subagent threads. `projectId`: one project, else yours, else all outside a thread. `includeArchived` includes archived threads. `environments:'all'` also searches reachable linked environments. Not exhaustive.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
+    environments: Schema.optional(Schema.Literals(["local", "all"])),
     ...OrchestrationSearchThreadsInput.fields,
     projectId: Schema.optional(ProjectId),
+    includeArchived: Schema.optional(Schema.Boolean),
   }),
   success: Schema.Struct({
     currentThreadId: Schema.optional(Schema.NullOr(ThreadId)),
@@ -214,6 +224,15 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
         snippet: Schema.optional(OrchestrationThreadSearchMatch.fields.snippet),
         messageCreatedAt: Schema.optional(OrchestrationThreadSearchMatch.fields.messageCreatedAt),
       }),
+    ),
+    environments: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          environmentId: EnvironmentId,
+          label: Schema.String,
+          status: Schema.Literals(["ok", "unreachable", "access_denied"]),
+        }),
+      ),
     ),
   }),
   dependencies: [...commandTool.dependencies, ThreadSearch.ThreadSearch],

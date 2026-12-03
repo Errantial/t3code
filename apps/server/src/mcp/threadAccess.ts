@@ -29,6 +29,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import { fencingLinkOrigin } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { resolveThreadShell } from "./threadRefResolver.ts";
 
 const delegatedTaskPrefix = "thread:delegated-task:";
 
@@ -255,7 +256,20 @@ export const resolveProjectId = (context: Caller, projectId: ProjectId | undefin
 
 const resolveThreadId = (context: Caller, threadId: ThreadId | undefined) =>
   threadId !== undefined
-    ? Effect.succeed(threadId)
+    ? resolveThreadShell(context.threads, threadId).pipe(
+        Effect.map((resolved) => resolved.shell.id),
+        Effect.catchTags({
+          OrchestratorMcpFailure: (error) =>
+            error.code === "thread_not_found" || error.code === "invalid_request"
+              ? threadNotFound(
+                  context.threads,
+                  context.scope,
+                  threadId,
+                  "The thread was not found.",
+                )
+              : Effect.fail(error),
+        }),
+      )
     : context.caller !== undefined
       ? Effect.succeed(context.caller.id)
       : Effect.fail(

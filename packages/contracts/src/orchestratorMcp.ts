@@ -97,6 +97,17 @@ export const OrchestratorMcpTargetOptions = Schema.Union([
 ]);
 export type OrchestratorMcpTargetOptions = typeof OrchestratorMcpTargetOptions.Type;
 
+/**
+ * An effort or reasoning level, named the same way for every provider. The
+ * server writes it to the option the chosen model advertises: `effort` on
+ * Claude, `reasoningEffort` on Codex, `thinking` on Pi/Grok. Values come from
+ * the model's effort option in `orchestrator_capabilities`.
+ */
+export const OrchestratorMcpEffort = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).annotate({
+  description:
+    "Effort or reasoning level for the model, such as 'high'. Allowed values come from the model's effort option in `orchestrator_capabilities`. Unsupported values are rejected.",
+});
+
 export const OrchestratorMcpTarget = Schema.Struct({
   providerInstanceId: Schema.optional(
     ProviderInstanceId.annotate({
@@ -113,6 +124,12 @@ export const OrchestratorMcpTarget = Schema.Struct({
     OrchestratorMcpTargetOptions.annotate({
       description:
         "Ids vary by provider; see `orchestrator_capabilities`. Given values override inherited. [] or {} clears.",
+    }),
+  ),
+  effort: Schema.optional(
+    OrchestratorMcpEffort.annotate({
+      description:
+        "Reasoning level for this model, such as 'high'. Shorthand for the model's effort option; not with `options` setting the same option.",
     }),
   ),
   environmentId: Schema.optional(
@@ -558,6 +575,12 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId,
   message: OrchestratorMcpPrompt,
+  effort: Schema.optional(
+    OrchestratorMcpEffort.annotate({
+      description:
+        "Set the thread's reasoning level for this message and later turns. Values come from the model's effort option in `orchestrator_capabilities`.",
+    }),
+  ),
   mode: Schema.optional(Schema.Literals(["auto", "queue", "steer", "restart"])),
   freshContext: Schema.optional(
     Schema.Boolean.annotate({
@@ -1100,6 +1123,8 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "task_not_found",
       "task_not_cancellable",
       "thread_not_found",
+      "thread_id_ambiguous",
+      "thread_id_prefix_not_allowed",
       "run_not_found",
       "thread_not_sendable",
       "thread_not_interruptible",

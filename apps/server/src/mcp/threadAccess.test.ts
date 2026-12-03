@@ -51,14 +51,25 @@ const readBare = (
   );
 };
 
-it.effect("points a bare uuid at the mcp: thread it belongs to", () =>
+it.effect("resolves a bare uuid to the mcp: thread it belongs to", () =>
   Effect.gen(function* () {
-    const error = yield* readBare([ThreadId.make(`mcp:${bareId}`)]);
-
-    expect(error.code).toBe("thread_not_found");
-    expect(error.message).toBe(
-      `The thread was not found. Did you mean \`mcp:${bareId}\`? ${linksHint}`,
+    const shell = liveThreadShell(ThreadId.make(`mcp:${bareId}`));
+    const result = yield* readThread(bareId).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, client),
+      Effect.provide(
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (threadId) => Effect.succeed(threadId === shell.id ? shell : null),
+          getProjectThreadRecords: () =>
+            Effect.succeed({
+              thread: shell,
+              runs: [],
+              messages: [],
+              runtimeRequests: [],
+            } as never),
+        }),
+      ),
     );
+    expect(result.projection.thread.id).toBe(`mcp:${bareId}`);
   }),
 );
 

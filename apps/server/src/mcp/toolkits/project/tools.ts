@@ -18,6 +18,7 @@ import {
   ProjectId,
   EnvironmentId,
   OrchestratorMcpClientRequestId,
+  OrchestratorMcpEffort,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   SourceControlCloneRepositoryInput,
@@ -184,6 +185,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     title: TrimmedNonEmptyString,
     generateTitle: Schema.optional(Schema.Boolean),
     modelSelection: Schema.optional(ModelSelection),
+    effort: Schema.optional(
+      OrchestratorMcpEffort.annotate({
+        description:
+          "Reasoning level for the model, such as 'high'. Shorthand for the model's effort option in `orchestrator_capabilities`.",
+      }),
+    ),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
     workspaceStrategy: Schema.optional(

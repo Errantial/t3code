@@ -8,6 +8,10 @@ import {
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import type * as Tool from "effect/ai/Tool";
+import type { OrchestratorMcpEnvironmentLink } from "@t3tools/contracts";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
@@ -21,6 +25,11 @@ import {
   unavailable,
 } from "../../threadAccess.ts";
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
+import {
+  mergeOptionSelections,
+  resolveEffortSelection,
+  retainSupportedOptions,
+} from "../../modelEffort.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -30,6 +39,12 @@ import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
+
+type PeerSearchReport = {
+  readonly link: OrchestratorMcpEnvironmentLink;
+  readonly status: "ok" | "unreachable" | "access_denied";
+  readonly matches: Tool.Success<typeof ThreadToolkit.tools.t3_thread_search>["matches"];
+};
 
 function queueEntry(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
@@ -150,15 +165,68 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const { caller } = yield* readCaller();
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
+      const { environmentId: _environmentId, environments, ...searchInput } = input;
+      void _environmentId;
       const { matches } = yield* threadSearch
-        .searchThreads({ ...input, projectId: input.projectId ?? caller?.projectId })
+        .searchThreads({
+          ...searchInput,
+          projectId: input.projectId ?? caller?.projectId,
+          includeArchived: input.includeArchived === true,
+        })
         .pipe(Effect.mapError(unavailable));
+      const local = matches.map((match) => ({
+        ...match,
+        link: McpInvocationContext.threadLinkFor(scope, match.threadId, match.title),
+      }));
+      if (environments !== "all")
+        return { currentThreadId: scope.thread?.threadId ?? null, matches: local };
+      const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+      if (Option.isNone(forwarding))
+        return yield* new OrchestratorMcpFailure({
+          code: "orchestration_error",
+          message: "This environment cannot reach linked environments.",
+        });
+      const { links } = yield* forwarding.value.links(scope);
+      const reachable = links.filter((link) => link.status === "reachable");
+      const reports = yield* Effect.forEach(
+        reachable,
+        (link): Effect.Effect<PeerSearchReport> =>
+          forwarding.value
+            .call(scope, ThreadToolkit.tools.t3_thread_search, link.environmentId, {
+              ...searchInput,
+              includeArchived: input.includeArchived,
+              projectId: undefined,
+            })
+            .pipe(
+              Effect.map((result) => ({ link, status: "ok" as const, matches: result.matches })),
+              Effect.catch((error) =>
+                Effect.succeed({
+                  link,
+                  status:
+                    error.code === "capability_denied"
+                      ? ("access_denied" as const)
+                      : ("unreachable" as const),
+                  matches: [],
+                }),
+              ),
+            ),
+        { concurrency: 4 },
+      );
       return {
         currentThreadId: scope.thread?.threadId ?? null,
-        matches: matches.map((match) => ({
-          ...match,
-          link: McpInvocationContext.threadLinkFor(scope, match.threadId, match.title),
-        })),
+        matches: [...local, ...reports.flatMap((report) => report.matches)],
+        environments: [
+          {
+            environmentId: scope.environmentId,
+            label: "This environment",
+            status: "ok" as const,
+          },
+          ...reports.map((report) => ({
+            environmentId: report.link.environmentId,
+            label: report.link.label,
+            status: report.status,
+          })),
+        ],
       };
     }),
   ),
@@ -237,28 +305,59 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
-        const modelSelection = yield* required(input.modelSelection, "modelSelection");
+        const requested = yield* required(input.modelSelection, "modelSelection");
         const {
           threads,
           projection: { thread },
         } = yield* readThread(input.threadId);
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+        const descriptors = providerOptionDescriptors(
+          providers.find((provider) => provider.instanceId === requested.instanceId),
+        );
+        const effort =
+          input.effort === undefined
+            ? undefined
+            : yield* resolveEffortSelection({
+                effort: input.effort,
+                model: requested.model,
+                instanceId: requested.instanceId,
+                descriptors,
+                selections: requested.options,
+              });
+        const adjusted = retainSupportedOptions({
+          selection:
+            effort === undefined
+              ? requested
+              : {
+                  ...requested,
+                  options: mergeOptionSelections(requested.options, [effort]),
+                },
+          descriptors,
+        });
         yield* refuseAgentModePick({
           callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
-          picked: modelSelection.options,
-          descriptors: providerOptionDescriptors(
-            providers.find((provider) => provider.instanceId === modelSelection.instanceId),
-          ),
+          picked: adjusted.selection.options,
+          descriptors,
           held:
-            thread.modelSelection.instanceId === modelSelection.instanceId
+            thread.modelSelection.instanceId === adjusted.selection.instanceId
               ? thread.modelSelection.options
               : undefined,
         });
-        const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
+        const type = modelSelectionCommandType(thread.providerInstanceId, adjusted.selection);
         const result = yield* threads
-          .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
+          .dispatch({
+            type,
+            threadId: thread.id,
+            commandId: yield* newCommandId(),
+            modelSelection: adjusted.selection,
+          })
           .pipe(Effect.mapError(dispatchFailure));
-        return { sequence: result.sequence };
+        return {
+          sequence: result.sequence,
+          ...(adjusted.optionsDropped.length === 0
+            ? {}
+            : { optionsDropped: [...adjusted.optionsDropped] }),
+        };
       }),
     ),
   ),

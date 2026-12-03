@@ -68,8 +68,13 @@ import {
   resolveProjectProviderInstanceEnabled,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
-import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
+import {
+  getProviderOptionCurrentValue,
+  modelSelectionCommandType,
+  withLegacyUltracodeEffort,
+} from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { mergeOptionSelections, resolveEffortSelection } from "./modelEffort.ts";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
@@ -1951,6 +1956,16 @@ const make = Effect.gen(function* () {
         selections.set(selection.id, selection);
       }
       options = [...selections.values()];
+    }
+    if (input.target?.effort !== undefined) {
+      const effort = yield* resolveEffortSelection({
+        effort: input.target.effort,
+        model,
+        instanceId,
+        descriptors,
+        selections: requestedOptions ?? options,
+      });
+      if (effort !== undefined) options = mergeOptionSelections(options, [effort]);
     }
     return {
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
@@ -3917,6 +3932,37 @@ const make = Effect.gen(function* () {
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
+      if (input.effort !== undefined) {
+        const providers = yield* loadProviders;
+        const selection = target.thread.modelSelection;
+        const descriptors = providers
+          .find((provider) => provider.instanceId === selection.instanceId)
+          ?.models.find((model) => model.slug === selection.model)?.capabilities?.optionDescriptors;
+        const effort = yield* resolveEffortSelection({
+          effort: input.effort,
+          model: selection.model,
+          instanceId: selection.instanceId,
+          descriptors,
+          selections: selection.options,
+        });
+        if (effort !== undefined) {
+          yield* threadManagement
+            .dispatch({
+              type: modelSelectionCommandType(target.thread.providerInstanceId, selection),
+              commandId: stableCommandId({
+                scope,
+                requestKey: key,
+                operation: "thread-send-effort",
+              }),
+              threadId: target.thread.id,
+              modelSelection: {
+                ...selection,
+                options: mergeOptionSelections(selection.options, [effort]),
+              },
+            })
+            .pipe(Effect.mapError(threadManagementFailure));
+        }
+      }
       const messageId = stableOperationMessageId({
         scope,
         requestKey: key,

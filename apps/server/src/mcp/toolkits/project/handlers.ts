@@ -52,6 +52,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
+import { mergeOptionSelections, resolveEffortSelection } from "../../modelEffort.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -495,7 +496,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // project's effective defaults, as the composer does. Its mode stays
         // within the ceiling it was approved with.
         const projectDefaults = caller === undefined ? projectSettings : undefined;
-        const modelSelection =
+        let modelSelection =
           launchedModel ??
           validatedModelSelection ??
           caller?.modelSelection ??
@@ -518,6 +519,28 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message:
               "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
           });
+        if (input.effort !== undefined && !replaying) {
+          const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+          const provider = OrchestrationMcp.withWorkspaceModels(
+            providers,
+            project?.workspaceRoot,
+          ).find((candidate) => candidate.instanceId === modelSelection.instanceId);
+          const descriptors = provider?.models.find((model) => model.slug === modelSelection.model)
+            ?.capabilities?.optionDescriptors;
+          const effort = yield* resolveEffortSelection({
+            effort: input.effort,
+            model: modelSelection.model,
+            instanceId: modelSelection.instanceId,
+            descriptors,
+            selections: modelSelection.options,
+          });
+          if (effort !== undefined) {
+            modelSelection = {
+              ...modelSelection,
+              options: mergeOptionSelections(modelSelection.options, [effort]),
+            };
+          }
+        }
         let startedRuntimeMode =
           projectDefaults !== undefined && input.runtimeMode === undefined
             ? yield* resolveRuntimeMode(runtimeMode, projectDefaults.defaultRuntimeMode).pipe(
