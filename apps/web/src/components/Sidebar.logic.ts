@@ -1545,3 +1545,12 @@ export function sortScopedProjectsForSidebar<
       left.id.localeCompare(right.id),
   );
 }
+
+/** Where a pinned thread goes when the pin overhaul is on (pinned section off). */
+export function pinnedThreadSection(input: {
+  readonly pinnedOnTop: boolean;
+  readonly workingShelfEnabled: boolean;
+}): "pinned" | "working" | "active" {
+  if (input.pinnedOnTop) return "pinned";
+  return input.workingShelfEnabled ? "working" : "active";
+}

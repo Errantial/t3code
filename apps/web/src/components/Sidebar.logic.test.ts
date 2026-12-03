@@ -17,6 +17,7 @@ import {
   hasUnseenCompletion,
   orderItemsByPreferredIds,
   pinOrderKeyBetween,
+  pinnedThreadSection,
   resolveSidebarSweepKeys,
   resolveSidebarRowStatus,
   resolveSidebarThreadStatus,
@@ -1950,5 +1951,13 @@ describe("filterSidebarV2VisibleThreads", () => {
     expect(
       filterSidebarV2VisibleThreads([left, archived], null, new Set()).map((entry) => entry.id),
     ).toEqual(["thread-left"]);
+  });
+});
+
+describe("pinnedThreadSection", () => {
+  it("folds pinned threads into Working when the pin overhaul is on", () => {
+    expect(pinnedThreadSection({ pinnedOnTop: false, workingShelfEnabled: true })).toBe("working");
+    expect(pinnedThreadSection({ pinnedOnTop: false, workingShelfEnabled: false })).toBe("active");
+    expect(pinnedThreadSection({ pinnedOnTop: true, workingShelfEnabled: true })).toBe("pinned");
   });
 });

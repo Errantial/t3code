@@ -208,6 +208,7 @@ import {
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
   resolveSidebarThreadSection,
+  pinnedThreadSection,
   resolveSidebarReorderableThreadKeys,
   searchSidebarThreads,
   shouldCreateNewThreadInCurrentProject,
@@ -693,6 +694,12 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
       : active;
   const snoozed: EnvironmentThreadShell[] = [];
   const settled: EnvironmentThreadShell[] = [];
+  const pinnedTarget =
+    pinnedThreadSection({ pinnedOnTop: pinnedThreadsOnTop, workingShelfEnabled }) === "pinned"
+      ? pinned
+      : workingShelfEnabled
+        ? working
+        : active;
   const { draggableThreadKeys, activeReorderableThreadKeys } = resolveSidebarReorderableThreadKeys({
     threads: visible,
     serverConfigs,
@@ -733,9 +740,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
         : section === "settled"
           ? settled
           : section === "pinned"
-            ? pinnedThreadsOnTop
-              ? pinned
-              : inbox(thread)
+            ? pinnedTarget
             : inbox(thread)
       ).push(thread);
     }
