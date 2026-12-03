@@ -138,12 +138,14 @@ function generated(content: string, file: InstructionFile): string {
 export class InstructionStore {
   private readonly root: string;
   private readonly home: string;
+  private readonly environmentId: string | undefined;
   private readonly indexPath: string;
   private cached: StoreIndex | undefined;
 
-  constructor(root: string, home: string = NodeOS.homedir()) {
+  constructor(root: string, home: string = NodeOS.homedir(), environmentId?: string) {
     this.root = root;
     this.home = home;
+    this.environmentId = environmentId;
     this.indexPath = NodePath.join(root, "index.json");
   }
 
@@ -195,6 +197,14 @@ export class InstructionStore {
   }
 
   private resolveTarget(target: InstructionSyncTarget): string | null {
+    // A target for another machine is stored here but materialized there.
+    if (
+      target.environmentId !== undefined &&
+      this.environmentId !== undefined &&
+      target.environmentId !== this.environmentId
+    ) {
+      return null;
+    }
     if (target.path !== undefined) {
       return NodePath.isAbsolute(target.path)
         ? target.path
@@ -380,7 +390,9 @@ export class InstructionStore {
     const file = index.files.find((candidate) => candidate.id === input.fileId);
     if (file === undefined) throw new InstructionNotFoundError(input.fileId);
     const existing =
-      input.id === undefined ? undefined : index.syncs.find((sync) => sync.id === input.id);
+      input.id === undefined
+        ? index.syncs.find((sync) => sync.fileId === input.fileId)
+        : index.syncs.find((sync) => sync.id === input.id);
     const sync: InstructionSync = {
       id: input.id ?? existing?.id ?? `sync_${NodeCrypto.randomUUID().slice(0, 12)}`,
       fileId: input.fileId,

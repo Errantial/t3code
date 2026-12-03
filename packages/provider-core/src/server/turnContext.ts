@@ -1,4 +1,6 @@
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 
 /** Who authored a context entry; adapters map this to their own trust model. */
 export type TurnContextTrust = "trusted" | "untrusted";
@@ -69,9 +71,12 @@ export function buildTurnContext<Turn, R = never>(input: {
     let used = 0;
     for (const contributor of ordered) {
       if (seen.has(contributor.key)) continue;
-      const built = yield* contributor
-        .build(input.turn)
-        .pipe(Effect.catchCause(() => Effect.void.pipe(Effect.as(undefined))));
+      const result = yield* Effect.exit(contributor.build(input.turn));
+      if (Exit.isFailure(result)) {
+        if (Cause.hasInterrupts(result.cause)) return yield* Effect.interrupt;
+        continue;
+      }
+      const built = result.value;
       if (built === undefined || built.text.trim().length === 0) continue;
       const perContributor = truncateTurnContextText(built.text, contributor.maxBytes);
       if (perContributor.length === 0) continue;

@@ -32,22 +32,30 @@ const environmentField = {
 
 const SaveThreadTool = Tool.make("save_thread", {
   ...base,
-  description: "Save a thread so it appears in the Saved list. Idempotent.",
+  description: "Save a thread so it appears in the Saved list. Omit `threadId` for this thread.",
   parameters: Schema.Struct({
     ...environmentField,
-    threadId: ThreadId,
+    threadId: Schema.optional(ThreadId),
   }),
-  success: Schema.Struct({ threadId: ThreadId, saved: Schema.Boolean }),
+  success: Schema.Struct({
+    threadId: ThreadId,
+    saved: Schema.Boolean,
+    sequence: NonNegativeInt,
+  }),
 }).annotate(Tool.Destructive, true);
 
 const UnsaveThreadTool = Tool.make("unsave_thread", {
   ...base,
-  description: "Remove a thread from the Saved list. Idempotent.",
+  description: "Remove a thread from the Saved list. Omit `threadId` for this thread.",
   parameters: Schema.Struct({
     ...environmentField,
-    threadId: ThreadId,
+    threadId: Schema.optional(ThreadId),
   }),
-  success: Schema.Struct({ threadId: ThreadId, saved: Schema.Boolean }),
+  success: Schema.Struct({
+    threadId: ThreadId,
+    saved: Schema.Boolean,
+    sequence: NonNegativeInt,
+  }),
 }).annotate(Tool.Destructive, true);
 
 const ListSavedThreadsTool = Tool.make("list_saved_threads", {
@@ -81,7 +89,7 @@ const handlers = {
     (input) =>
       Effect.gen(function* () {
         const { threads, projection } = yield* readThread(input.threadId);
-        yield* threads
+        const result = yield* threads
           .dispatch({
             type: "thread.metadata.update",
             threadId: projection.thread.id,
@@ -89,7 +97,7 @@ const handlers = {
             savedAt: DateTime.formatIso(yield* DateTime.now),
           })
           .pipe(Effect.mapError(dispatchFailure));
-        return { threadId: projection.thread.id, saved: true };
+        return { threadId: projection.thread.id, saved: true, sequence: result.sequence };
       }),
   ),
   unsave_thread: McpToolAccess.writesThreads(
@@ -97,7 +105,7 @@ const handlers = {
     (input) =>
       Effect.gen(function* () {
         const { threads, projection } = yield* readThread(input.threadId);
-        yield* threads
+        const result = yield* threads
           .dispatch({
             type: "thread.metadata.update",
             threadId: projection.thread.id,
@@ -105,7 +113,7 @@ const handlers = {
             savedAt: null,
           })
           .pipe(Effect.mapError(dispatchFailure));
-        return { threadId: projection.thread.id, saved: false };
+        return { threadId: projection.thread.id, saved: false, sequence: result.sequence };
       }),
   ),
   list_saved_threads: McpToolAccess.reads((input) =>
@@ -139,7 +147,7 @@ const handlers = {
           threadId: thread.id,
           projectId: thread.projectId,
           title: thread.title,
-          savedAt: String(thread.savedAt),
+          savedAt: DateTime.formatIso(thread.savedAt!),
           link: McpInvocationContext.threadLinkFor(scope, thread.id, thread.title),
         })),
         nextCursor: offset + limit < saved.length ? offset + limit : null,

@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as NodePath from "node:path";
+import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import { InstructionStore } from "./InstructionStore.ts";
@@ -15,8 +15,9 @@ export const layer = Layer.effect(
   InstructionService,
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
     return InstructionService.of({
-      store: new InstructionStore(NodePath.join(config.stateDir, "instructions")),
+      store: new InstructionStore(path.join(config.baseDir, "instructions")),
     });
   }),
 );

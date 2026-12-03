@@ -13,6 +13,7 @@ import { Tool, Toolkit } from "effect/ai";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as InstructionService from "../../../instructions/InstructionService.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 
 const instructionTarget = Schema.Struct({
   provider: Schema.Literals(["codex", "claude", "opencode", "cursor", "custom"]),
@@ -66,7 +67,11 @@ const fileChange = Schema.Struct({
 const base = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
-  dependencies: [McpInvocationContext.McpInvocationContext, InstructionService.InstructionService],
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    InstructionService.InstructionService,
+    ThreadManagement.ThreadManagementService,
+  ],
 };
 
 const environmentField = {
@@ -179,6 +184,20 @@ const SetProfileTool = Tool.make("set_project_instruction_profile", {
   success: Schema.Struct({ profile: projectProfile }),
 }).annotate(Tool.Destructive, true);
 
+const MaterializeTool = Tool.make("materialize_instruction_files", {
+  ...base,
+  description:
+    "Rewrite every sync target from the managed files. A target edited since its last write is a conflict and is left alone unless `force`.",
+  parameters: Schema.Struct({
+    ...environmentField,
+    force: Schema.optional(Schema.Boolean),
+  }),
+  success: Schema.Struct({
+    written: Schema.Array(Schema.Struct({ fileId: Schema.String, path: Schema.String })),
+    conflicts: Schema.Array(Schema.Struct({ fileId: Schema.String, path: Schema.String })),
+  }),
+}).annotate(Tool.Destructive, true);
+
 export const InstructionToolkit = Toolkit.make(
   ListFilesTool,
   GetFileTool,
@@ -191,6 +210,7 @@ export const InstructionToolkit = Toolkit.make(
   DetachOptionalTool,
   GetProfileTool,
   SetProfileTool,
+  MaterializeTool,
 );
 
 const store = Effect.gen(function* () {
@@ -234,7 +254,9 @@ const handlers = {
     Effect.gen(function* () {
       const instructions = yield* store;
       return {
-        file: yield* Effect.sync(() => instructions.putFile(input)).pipe(Effect.mapError(failure)),
+        file: yield* Effect.sync(() => instructions.putFile(input as never)).pipe(
+          Effect.mapError(failure),
+        ),
       };
     }),
   ),
@@ -252,7 +274,9 @@ const handlers = {
     Effect.gen(function* () {
       const instructions = yield* store;
       return {
-        sync: yield* Effect.sync(() => instructions.setSync(input)).pipe(Effect.mapError(failure)),
+        sync: yield* Effect.sync(() => instructions.setSync(input as never)).pipe(
+          Effect.mapError(failure),
+        ),
       };
     }),
   ),
@@ -309,7 +333,15 @@ const handlers = {
   set_project_instruction_profile: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const instructions = yield* store;
-      return { profile: instructions.setProfile(input) };
+      const { environmentId: _environmentId, ...params } = input;
+      void _environmentId;
+      return { profile: instructions.setProfile(params as never) };
+    }),
+  ),
+  materialize_instruction_files: McpToolAccess.writesEnvironment((input) =>
+    Effect.gen(function* () {
+      const instructions = yield* store;
+      return instructions.materializeAll({ force: input.force === true });
     }),
   ),
 } satisfies McpToolAccess.Handlers<typeof InstructionToolkit.tools>;
