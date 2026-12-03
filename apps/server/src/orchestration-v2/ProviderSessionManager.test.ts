@@ -63,6 +63,7 @@ import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderOperationAdmission from "./ProviderOperationAdmission.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -71,6 +72,7 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderOperationConcurrencyPolicy } from "@t3tools/provider-core/server/driver";
 import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
@@ -398,6 +400,41 @@ function makeProviderThread(input: {
     updatedAt: input.now,
   };
 }
+
+const startProviderTurn = Effect.fnUntraced(function* (input: {
+  readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  readonly projectionStore: ProjectionStore.ProjectionStoreV2["Service"];
+  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+  readonly threadId: ThreadId;
+  readonly providerSessionId: ProviderSessionId;
+  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly runOrdinal?: number;
+}) {
+  const runOrdinal = input.runOrdinal ?? 1;
+  const runId = input.idAllocator.derive.run({ threadId: input.threadId, ordinal: runOrdinal });
+  return yield* input.runtime.startTurn({
+    appThread: (yield* input.projectionStore.getThreadProjection(input.threadId)).thread,
+    threadId: input.threadId,
+    runId,
+    runOrdinal,
+    providerTurnOrdinal: runOrdinal,
+    attemptId: input.idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+    rootNodeId: input.idAllocator.derive.rootNode({ runId }),
+    providerThread: input.providerThread,
+    message: {
+      createdBy: "user",
+      creationSource: "web",
+      messageId: yield* input.idAllocator.allocate.message({
+        threadId: input.threadId,
+        ordinal: runOrdinal,
+      }),
+      text: "turn",
+      attachments: [],
+    },
+    modelSelection,
+    runtimePolicy,
+  });
+});
 
 // A Codex native subagent's provider thread is owned by its child app thread
 // but reachable from the parent's projection through the subagent record.
@@ -743,6 +780,7 @@ function layerTest(input: {
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
+  readonly operationConcurrency?: ProviderOperationConcurrencyPolicy;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -801,11 +839,27 @@ function layerTest(input: {
         : { eventStreamsEnded: input.eventStreamsEnded }),
     }).pipe(
       Effect.map((adapter) =>
-        ProviderAdapterRegistry.layerSingle(
-          input.retired === undefined
-            ? adapter
-            : { ...adapter, retired: Deferred.await(input.retired) },
-        ),
+        input.operationConcurrency === undefined
+          ? ProviderAdapterRegistry.layerSingle(
+              input.retired === undefined
+                ? adapter
+                : { ...adapter, retired: Deferred.await(input.retired) },
+            )
+          : Layer.succeed(
+              ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+              ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+                get: (instanceId) =>
+                  instanceId === adapter.instanceId
+                    ? Effect.succeed(adapter)
+                    : Effect.fail(
+                        new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({
+                          instanceId,
+                        }),
+                      ),
+                list: () => Effect.succeed([adapter.instanceId]),
+                getOperationConcurrency: () => Effect.succeed(input.operationConcurrency),
+              }),
+            ),
       ),
     ),
   );
@@ -852,6 +906,7 @@ function layerTest(input: {
           layerConfiguredMcpRegistry,
           layerTestStores,
           input.installationGateLayer ?? ProviderInstallationGate.layer,
+          ProviderOperationAdmission.layer,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           ...(input.projectServiceLayer === undefined ? [] : [input.projectServiceLayer]),
         ),
@@ -6824,5 +6879,332 @@ it.effect("ProviderSessionManagerV2 gives a delegated child its project's device
       delegatedBy: ThreadId.make("thread-provider-session-manager-parent"),
     });
     assert.isTrue(child?.capabilities?.has("device"));
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 queues provider operations at the concurrency limit", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const starts = yield* Ref.make(0);
+    const firstStarted = yield* Deferred.make<void>();
+    const releaseFirst = yield* Deferred.make<void>();
+    const secondStarted = yield* Deferred.make<void>();
+    const providerStart = Ref.modify(starts, (count) => [count + 1, count + 1] as const).pipe(
+      Effect.flatMap((count) =>
+        count === 1
+          ? Deferred.succeed(firstStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseFirst)),
+            )
+          : Deferred.succeed(secondStarted, undefined).pipe(Effect.asVoid),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadA = ThreadId.make("thread-provider-admission-queue-a");
+      const threadB = ThreadId.make("thread-provider-admission-queue-b");
+      const sessionA = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId: threadA,
+      });
+      const sessionB = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId: threadB,
+      });
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: threadA, now }),
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: threadB, now }),
+        ],
+      });
+      const runtimeA = yield* manager.open({
+        threadId: threadA,
+        providerSessionId: sessionA,
+        modelSelection,
+        runtimePolicy,
+      });
+      const runtimeB = yield* manager.open({
+        threadId: threadB,
+        providerSessionId: sessionB,
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThreadA = makeProviderThread({
+        idAllocator,
+        threadId: threadA,
+        providerSessionId: sessionA,
+        now,
+        nativeThreadId: "provider-admission-queue-a",
+      });
+      const providerThreadB = makeProviderThread({
+        idAllocator,
+        threadId: threadB,
+        providerSessionId: sessionB,
+        now,
+        nativeThreadId: "provider-admission-queue-b",
+      });
+      const first = yield* startProviderTurn({
+        runtime: runtimeA,
+        projectionStore,
+        idAllocator,
+        threadId: threadA,
+        providerSessionId: sessionA,
+        providerThread: providerThreadA,
+      }).pipe(Effect.forkChild);
+      yield* Deferred.await(firstStarted);
+      const second = yield* startProviderTurn({
+        runtime: runtimeB,
+        projectionStore,
+        idAllocator,
+        threadId: threadB,
+        providerSessionId: sessionB,
+        providerThread: providerThreadB,
+      }).pipe(Effect.forkChild);
+      assert.isTrue(Option.isNone(yield* Deferred.poll(secondStarted)));
+      yield* Deferred.succeed(releaseFirst, undefined);
+      yield* Fiber.join(first);
+      // The lease lasts until the turn terminates, not just until startTurn returns.
+      assert.isTrue(Option.isNone(yield* Deferred.poll(secondStarted)));
+      const queue = (yield* Ref.get(state)).eventQueues.get(String(sessionA));
+      assert.isDefined(queue);
+      yield* Queue.offer(queue!, {
+        type: "turn.terminal",
+        driver: CODEX_DRIVER,
+        providerThreadId: providerThreadA.id,
+        providerTurnId: idAllocator.derive.providerTurn({
+          driver: CODEX_DRIVER,
+          nativeTurnId: "provider-admission-queue-a",
+        }),
+        runOrdinal: 1,
+        status: "completed",
+        failure: null,
+        threadDisposition: "reusable",
+      });
+      yield* Deferred.await(secondStarted);
+      yield* Fiber.join(second);
+      assert.equal(yield* Ref.get(starts), 2);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          operationConcurrency: { scope: "driver", supportedConcurrency: 1 },
+          startTurn: providerStart,
+        }),
+      ),
+    );
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 releases provider admission on start failure", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const starts = yield* Ref.make(0);
+    const secondStarted = yield* Deferred.make<void>();
+    const providerStart = Ref.modify(starts, (count) => [count + 1, count + 1] as const).pipe(
+      Effect.flatMap((count) =>
+        count === 1
+          ? Effect.fail(
+              new ProviderAdapter.ProviderAdapterProtocolError({
+                driver: CODEX_DRIVER,
+                detail: "start failed",
+              }),
+            )
+          : Deferred.succeed(secondStarted, undefined).pipe(Effect.asVoid),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadA = ThreadId.make("thread-provider-admission-failure-a");
+      const threadB = ThreadId.make("thread-provider-admission-failure-b");
+      const sessionA = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId: threadA,
+      });
+      const sessionB = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId: threadB,
+      });
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: threadA, now }),
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: threadB, now }),
+        ],
+      });
+      const runtimeA = yield* manager.open({
+        threadId: threadA,
+        providerSessionId: sessionA,
+        modelSelection,
+        runtimePolicy,
+      });
+      const runtimeB = yield* manager.open({
+        threadId: threadB,
+        providerSessionId: sessionB,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* Effect.flip(
+        startProviderTurn({
+          runtime: runtimeA,
+          projectionStore,
+          idAllocator,
+          threadId: threadA,
+          providerSessionId: sessionA,
+          providerThread: makeProviderThread({
+            idAllocator,
+            threadId: threadA,
+            providerSessionId: sessionA,
+            now,
+            nativeThreadId: "provider-admission-failure-a",
+          }),
+        }),
+      );
+      yield* startProviderTurn({
+        runtime: runtimeB,
+        projectionStore,
+        idAllocator,
+        threadId: threadB,
+        providerSessionId: sessionB,
+        providerThread: makeProviderThread({
+          idAllocator,
+          threadId: threadB,
+          providerSessionId: sessionB,
+          now,
+          nativeThreadId: "provider-admission-failure-b",
+        }),
+      });
+      yield* Deferred.await(secondStarted);
+      assert.equal(yield* Ref.get(starts), 2);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          operationConcurrency: { scope: "driver", supportedConcurrency: 1 },
+          startTurn: providerStart,
+        }),
+      ),
+    );
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 releases provider admission on session teardown", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const starts = yield* Ref.make(0);
+    const secondStarted = yield* Deferred.make<void>();
+    const providerStart = Ref.modify(starts, (count) => [count + 1, count + 1] as const).pipe(
+      Effect.flatMap((count) =>
+        count === 2 ? Deferred.succeed(secondStarted, undefined).pipe(Effect.asVoid) : Effect.void,
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadA = ThreadId.make("thread-provider-admission-teardown-a");
+      const threadB = ThreadId.make("thread-provider-admission-teardown-b");
+      const sessionA = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId: threadA,
+      });
+      const sessionB = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId: threadB,
+      });
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: threadA, now }),
+          yield* makeThreadCreatedEvent({ idAllocator, threadId: threadB, now }),
+        ],
+      });
+      const runtimeA = yield* manager.open({
+        threadId: threadA,
+        providerSessionId: sessionA,
+        modelSelection,
+        runtimePolicy,
+      });
+      const runtimeB = yield* manager.open({
+        threadId: threadB,
+        providerSessionId: sessionB,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* startProviderTurn({
+        runtime: runtimeA,
+        projectionStore,
+        idAllocator,
+        threadId: threadA,
+        providerSessionId: sessionA,
+        providerThread: makeProviderThread({
+          idAllocator,
+          threadId: threadA,
+          providerSessionId: sessionA,
+          now,
+          nativeThreadId: "provider-admission-teardown-a",
+        }),
+      });
+      const queued = yield* startProviderTurn({
+        runtime: runtimeB,
+        projectionStore,
+        idAllocator,
+        threadId: threadB,
+        providerSessionId: sessionB,
+        providerThread: makeProviderThread({
+          idAllocator,
+          threadId: threadB,
+          providerSessionId: sessionB,
+          now,
+          nativeThreadId: "provider-admission-teardown-b",
+        }),
+      }).pipe(Effect.forkChild);
+      yield* manager.close(sessionB);
+      const queuedExit = yield* Fiber.await(queued);
+      assert.isTrue(Exit.isFailure(queuedExit) && Cause.hasInterruptsOnly(queuedExit.cause));
+      assert.equal(yield* Ref.get(starts), 1);
+      const reopenedRuntimeB = yield* manager.open({
+        threadId: threadB,
+        providerSessionId: sessionB,
+        modelSelection,
+        runtimePolicy,
+      });
+      const restarted = yield* startProviderTurn({
+        runtime: reopenedRuntimeB,
+        projectionStore,
+        idAllocator,
+        threadId: threadB,
+        providerSessionId: sessionB,
+        providerThread: makeProviderThread({
+          idAllocator,
+          threadId: threadB,
+          providerSessionId: sessionB,
+          now,
+          nativeThreadId: "provider-admission-teardown-b-reopened",
+        }),
+        runOrdinal: 2,
+      }).pipe(Effect.forkChild);
+      yield* manager.close(sessionA);
+      yield* Deferred.await(secondStarted);
+      yield* Fiber.join(restarted);
+      assert.equal(yield* Ref.get(starts), 2);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          operationConcurrency: { scope: "driver", supportedConcurrency: 1 },
+          startTurn: providerStart,
+        }),
+      ),
+    );
   }),
 );

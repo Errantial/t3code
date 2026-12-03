@@ -31,6 +31,23 @@ export interface ProviderDriverMetadata {
   /** Defaults to true; false rejects multiple instances of a global resource. */
   readonly supportsMultipleInstances?: boolean;
   readonly hasDefaultInstance?: boolean;
+  readonly operationConcurrency?: ProviderOperationConcurrencyPolicy;
+}
+
+export interface ProviderOperationConcurrencyPolicy {
+  /** Driver scope shares one T3-owned admission budget across all configured instances. */
+  readonly scope: "driver" | "instance";
+  readonly supportedConcurrency: number;
+}
+
+export function providerOperationConcurrencyKey(input: {
+  readonly policy: ProviderOperationConcurrencyPolicy;
+  readonly driverKind: ProviderDriverKind;
+  readonly instanceId: ProviderInstanceId;
+}): string {
+  return input.policy.scope === "driver"
+    ? `driver:${input.driverKind}`
+    : `instance:${input.instanceId}`;
 }
 
 export type ProviderWorkspaceSnapshot = ServerProvider &
@@ -48,6 +65,7 @@ export interface ProviderInstance {
   readonly displayName: string | undefined;
   readonly accentColor?: string | undefined;
   readonly enabled: boolean;
+  readonly operationConcurrency?: ProviderOperationConcurrencyPolicy;
   readonly snapshot: ManagedServerProvider;
   readonly snapshotForCwd?: (
     cwd: string,

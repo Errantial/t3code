@@ -421,6 +421,9 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
   const { instance, setPresentation } = withLivePresentation(
     {
       ...created,
+      ...(driver.metadata.operationConcurrency === undefined
+        ? {}
+        : { operationConcurrency: driver.metadata.operationConcurrency }),
       orchestrationAdapter: { ...created.orchestrationAdapter, retired: Deferred.await(retired) },
     },
     entry,

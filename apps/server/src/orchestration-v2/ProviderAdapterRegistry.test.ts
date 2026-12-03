@@ -240,3 +240,27 @@ it.effect("interrupts admitted session startup when a shared peer signs out", ()
     assert.isTrue(Exit.isFailure(yield* Fiber.await(startup)));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+it.effect("reports the provider instance's operation concurrency policy", () =>
+  Effect.gen(function* () {
+    const limited = {
+      ...instances[0],
+      operationConcurrency: { scope: "driver" as const, supportedConcurrency: 1 },
+    };
+    const registry = yield* Effect.service(ProviderAdapterRegistry.ProviderAdapterRegistryV2).pipe(
+      Effect.provide(
+        layerRegistry.pipe(
+          Layer.provide(
+            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+              getInstance: () => Effect.succeed(limited),
+            }),
+          ),
+        ),
+      ),
+    );
+    assert.deepEqual(yield* registry.getOperationConcurrency!(personalId), {
+      scope: "driver",
+      supportedConcurrency: 1,
+    });
+  }),
+);
