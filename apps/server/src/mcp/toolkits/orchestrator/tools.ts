@@ -11,6 +11,8 @@ import {
   OrchestratorMcpThreadHandoffResult,
   OrchestratorMcpCreateThreadsInput,
   OrchestratorMcpCreateThreadsResult,
+  OrchestratorMcpCreateSwarmInput,
+  OrchestratorMcpCreateSwarmResult,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpDeleteScheduledTaskInput,
@@ -226,6 +228,20 @@ const RequestSecretTool = Tool.make("request_secret", {
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const CreateSwarmTool = Tool.make("create_swarm", {
+  description:
+    "Launch a team of T3-owned child agents in one call. Every member becomes a child thread with its own provider instance, model, options, and self-contained task prompt; members start in parallel. Call orchestrator_capabilities before choosing providers and models. Each member's `task` must carry every fact it needs: parent history is not copied. Members inherit this thread's runtime mode and checkout unless `isolation: 'worktree'` asks for a separate prepared checkout. The result names each childThreadId; report the roster and end the turn. Members run asynchronously and wake this thread on completion. A member that fails to launch is listed under `failed`.",
+  parameters: OrchestratorMcpCreateSwarmInput,
+  success: OrchestratorMcpCreateSwarmResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Launch a swarm of agents")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
     "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Project, branch, and worktree inherit.",
@@ -384,6 +400,7 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
+  CreateSwarmTool,
   TaskStatusTool,
   TaskCancelTool,
   WorkflowStopTool,
