@@ -318,9 +318,9 @@ export class InstructionStore {
         const path = this.resolveTarget(target);
         if (path === null) continue;
         const lastWrittenHash = index.written[file.id]?.[path] ?? "";
-        if (NodeFS.existsSync(path) && lastWrittenHash !== "") {
+        if (NodeFS.existsSync(path) && options.force !== true) {
           const actual = sha256(NodeFS.readFileSync(path, "utf8"));
-          if (actual !== lastWrittenHash && options.force !== true) {
+          if (lastWrittenHash === "" || actual !== lastWrittenHash) {
             conflicts.push({ fileId: file.id, path });
             continue;
           }

@@ -863,7 +863,8 @@ export function buildThreadListV2Items(input: {
       settled.push(thread);
     } else if (thread.pinnedAt != null) {
       if (input.pinnedThreadsOnTop === false) {
-        if (workingShelfEnabled) working.push(thread);
+        if (workingShelfEnabled && (input.isWorking ?? isThreadWorking)(thread))
+          working.push(thread);
         else active.push(thread);
       } else {
         pinned.push(thread);

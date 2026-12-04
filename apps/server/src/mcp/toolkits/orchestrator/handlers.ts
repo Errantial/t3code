@@ -146,16 +146,30 @@ const handlers = {
       }
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const { threads } = yield* readCaller();
+      const live = yield* threads
+        .getThreadRecords(swarm.architectThreadId as never, ["subagents"])
+        .pipe(Effect.orElseSucceed(() => ({ subagents: [] }) as never));
+      const liveStatus = new Map(live.subagents.map((entry) => [entry.id, entry.status]));
       const keys = input.keys === undefined ? undefined : new Set(input.keys);
       const retried: Array<string> = [];
       for (const member of swarm.members) {
         if (keys !== undefined && !keys.has(member.key)) continue;
-        if (member.status === "running" || member.status === "queued") continue;
+        const status =
+          member.taskId === null ? member.status : (liveStatus.get(member.taskId) ?? member.status);
+        if (
+          status === "running" ||
+          status === "pending" ||
+          status === "starting" ||
+          status === "queued"
+        )
+          continue;
         const result = yield* service
           .delegateTask(scope, {
             task: member.task,
             title: member.title,
             mode: "async",
+            ...(member.isolation === undefined ? {} : { isolation: member.isolation }),
             target: {
               ...(member.providerInstanceId === ""
                 ? {}

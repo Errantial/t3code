@@ -16,6 +16,7 @@ export interface SwarmMemberRecord {
   readonly status: string;
   readonly providerInstanceId: string;
   readonly model: string | null;
+  readonly isolation?: "shared" | "worktree";
 }
 
 export interface SwarmRecord {
@@ -54,12 +55,10 @@ export const layer = Layer.effect(
     const config = yield* ServerConfig.ServerConfig;
     const file = NodePath.join(config.stateDir, "swarms.json");
     const read = (): FileShape => {
-      try {
-        const parsed = JSON.parse(NodeFS.readFileSync(file, "utf8")) as Partial<FileShape>;
-        return { version: 1, swarms: Array.isArray(parsed.swarms) ? parsed.swarms : [] };
-      } catch {
-        return empty();
-      }
+      if (!NodeFS.existsSync(file)) return empty();
+      const parsed = JSON.parse(NodeFS.readFileSync(file, "utf8")) as Partial<FileShape>;
+      if (!Array.isArray(parsed.swarms)) throw new Error(`Invalid swarm registry at ${file}.`);
+      return { version: 1, swarms: parsed.swarms };
     };
     const write = (value: FileShape) => {
       NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
