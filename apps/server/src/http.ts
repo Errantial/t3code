@@ -877,6 +877,40 @@ function instructionErrorResponse(error: unknown): HttpServerResponse.HttpServer
   );
 }
 
+const InstructionFileBody = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  kind: Schema.optional(Schema.Literals(["sync", "optional"])),
+  scope: Schema.optional(Schema.Literals(["global", "project"])),
+  projectId: Schema.optional(Schema.String),
+  title: Schema.String,
+  filename: Schema.optional(Schema.String),
+  content: Schema.String,
+  expectedRevision: Schema.optional(Schema.Number),
+  updatedBy: Schema.optional(Schema.String),
+});
+const InstructionSyncBody = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  fileId: Schema.String,
+  targets: Schema.Array(
+    Schema.Struct({
+      provider: Schema.Literals(["codex", "claude", "opencode", "cursor", "custom"]),
+      scope: Schema.Literals(["global", "project"]),
+      projectId: Schema.optional(Schema.String),
+      environmentId: Schema.optional(Schema.String),
+      workspaceRoot: Schema.optional(Schema.String),
+      path: Schema.optional(Schema.String),
+      filename: Schema.optional(Schema.String),
+    }),
+  ),
+});
+const InstructionAttachmentsBody = Schema.Struct({
+  threadId: Schema.String,
+  fileIds: Schema.Array(Schema.String),
+});
+const decodeInstructionFileBody = Schema.decodeUnknownOption(InstructionFileBody);
+const decodeInstructionSyncBody = Schema.decodeUnknownOption(InstructionSyncBody);
+const decodeInstructionAttachmentsBody = Schema.decodeUnknownOption(InstructionAttachmentsBody);
+
 const instructionStore = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
@@ -899,11 +933,13 @@ export const layerInstructionPutRoute = HttpRouter.add(
   Effect.gen(function* () {
     yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const body = (yield* request.json) as unknown as Parameters<InstructionStore["putFile"]>[0];
+    const body = decodeInstructionFileBody(yield* request.json);
+    if (Option.isNone(body))
+      return HttpServerResponse.jsonUnsafe({ error: "invalid_request" }, { status: 400 });
     const store = yield* instructionStore;
     const result = yield* Effect.sync(() => {
       try {
-        return { ok: true as const, file: store.putFile(body) };
+        return { ok: true as const, file: store.putFile(body.value) };
       } catch (error) {
         return { ok: false as const, error };
       }
@@ -920,11 +956,13 @@ export const layerInstructionSyncRoute = HttpRouter.add(
   Effect.gen(function* () {
     yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const body = (yield* request.json) as unknown as Parameters<InstructionStore["setSync"]>[0];
+    const body = decodeInstructionSyncBody(yield* request.json);
+    if (Option.isNone(body))
+      return HttpServerResponse.jsonUnsafe({ error: "invalid_request" }, { status: 400 });
     const store = yield* instructionStore;
     const result = yield* Effect.sync(() => {
       try {
-        return { ok: true as const, sync: store.setSync(body) };
+        return { ok: true as const, sync: store.setSync(body.value) };
       } catch (error) {
         return { ok: false as const, error };
       }
@@ -954,13 +992,12 @@ export const layerInstructionAttachmentsRoute = HttpRouter.add(
   Effect.gen(function* () {
     yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const body = (yield* request.json) as {
-      readonly threadId: string;
-      readonly fileIds: ReadonlyArray<string>;
-    };
+    const body = decodeInstructionAttachmentsBody(yield* request.json);
+    if (Option.isNone(body))
+      return HttpServerResponse.jsonUnsafe({ error: "invalid_request" }, { status: 400 });
     const store = yield* instructionStore;
-    const fileIds = store.setThreadAttachments(body.threadId, body.fileIds);
-    return HttpServerResponse.jsonUnsafe({ threadId: body.threadId, fileIds });
+    const fileIds = store.setThreadAttachments(body.value.threadId, body.value.fileIds);
+    return HttpServerResponse.jsonUnsafe({ threadId: body.value.threadId, fileIds });
   }),
 );
 
