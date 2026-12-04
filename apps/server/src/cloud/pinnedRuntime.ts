@@ -22,6 +22,7 @@ import {
   cliReleaseIndexPageUrl,
   type CliArchivePlatformKey,
   parseChecksums,
+  releaseAssetUrl,
 } from "@t3tools/shared/cliRelease";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -118,6 +119,10 @@ interface PinnedRuntimeInstallInput {
   readonly arch: string;
   readonly httpClient: HttpClient.HttpClient;
   readonly releaseBaseUrl?: string | undefined;
+  /** The complete download base for one release tag, instead of `<releaseBaseUrl>/v<version>`. */
+  readonly archiveBaseUrl?: string | undefined;
+  /** Release checksums asset; upstream names it `SHA256SUMS`, the fork publishes `SHA256SUMS.txt`. */
+  readonly checksumsFile?: string | undefined;
   readonly githubToken?: string | undefined;
   /** Reuse a cached runtime only while the release source still lists it, as a policy mirror does. */
   readonly requirePublishedRelease?: boolean;
@@ -370,7 +375,9 @@ const fetchNamedReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_named_relea
     }
     return yield* fetchReleaseAsset(
       input.httpClient,
-      cliReleaseAssetUrl(input.version, fileName, input.releaseBaseUrl),
+      input.archiveBaseUrl === undefined
+        ? cliReleaseAssetUrl(input.version, fileName, input.releaseBaseUrl)
+        : releaseAssetUrl(input.archiveBaseUrl, fileName),
       step,
       resume,
       onProgress,
@@ -456,7 +463,11 @@ const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(fun
   platformKey: CliArchivePlatformKey,
 ) {
   const fileName = cliArchiveFileName(input.version, platformKey);
-  const canUseGithubApi = input.releaseBaseUrl === undefined && input.githubToken !== undefined;
+  const checksumsFile = input.checksumsFile ?? CLI_RELEASE_CHECKSUMS_FILE;
+  const canUseGithubApi =
+    input.archiveBaseUrl === undefined &&
+    input.releaseBaseUrl === undefined &&
+    input.githubToken !== undefined;
   let releaseAssets: ReadonlyMap<string, string> | undefined;
   const fetchChecksumsFromApi = Effect.gen(function* () {
     releaseAssets = yield* resolveGithubReleaseAssets(
@@ -466,7 +477,7 @@ const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(fun
     );
     return yield* fetchNamedReleaseAsset(
       input,
-      CLI_RELEASE_CHECKSUMS_FILE,
+      checksumsFile,
       "downloading the t3 release checksums",
       false,
       releaseAssets,
@@ -478,7 +489,7 @@ const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(fun
       ? yield* fetchChecksumsFromApi
       : yield* fetchNamedReleaseAsset(
           input,
-          CLI_RELEASE_CHECKSUMS_FILE,
+          checksumsFile,
           "downloading the t3 release checksums",
           false,
           undefined,

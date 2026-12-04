@@ -9342,6 +9342,7 @@
   "348af08b0abfeedd": "Add a project",
   "1bbfd30a652f7e0f": "or start without a project",
   "4536a79870857241": "start a swarm",
+  "689578a9f96fc963": "Describe an outcome and launch a team of agents",
   "f003a9f95602d5f5": [
     {
       "i": 1,
@@ -16641,6 +16642,46 @@
     ]
   ],
   "fef2638aa5e797f4": "Show full error",
+  "57a5488f6ead10bc": "Windows desktop",
+  "b65ef83519ff9e5a": "Linux service",
+  "5928147a5cb770d1": "Manual update",
+  "6c80a4531d42d586": [
+    "Update ",
+    ["_gt_1"],
+    " from ",
+    ["_gt_2"],
+    " to ",
+    ["_gt_3"],
+    "? T3 will restart there."
+  ],
+  "3c858ddac6e6ed31": [
+    "Update ",
+    ["_gt_1"],
+    " machines (",
+    ["_gt_2"],
+    ") to ",
+    ["_gt_3"],
+    "? Each T3 will restart and running threads will be interrupted."
+  ],
+  "a45f162134891f94": "Fleet updates",
+  "ba778cdf41a7d442": "Release",
+  "640d17e43ee48f46": "Checking the latest t3onsteroids release…",
+  "edcef48532897d96": [["_gt_1"], " · ", ["_gt_2"]],
+  "6ef4da0ea6d15702": [["_gt_1"], " · ", ["_gt_2"], " · ", ["_gt_3"], ["_gt_4"], ["_gt_5"]],
+  "be11be79c9468fa6": " · up to date",
+  "66026001848a3d20": [" → ", ["_gt_1"]],
+  "26a4af48e8bc6b06": [" · ", ["_gt_1"]],
+  "6cc167e0e70ce39a": "Update accepted; the machine is restarting.",
+  "464ae36d0887f591": ["Update failed: ", ["_gt_1"]],
+  "6cc273c0149f145f": "Already on the target release.",
+  "a368fbe8c43586df": ["Plan: ", ["_gt_1"], "."],
+  "7c16da895b8f6c2a": "Update",
+  "77b412babfa42110": "All machines",
+  "3317f9fa3b1eb7ed": [
+    "Update ",
+    ["_gt_1"],
+    " machines to the same release, one at a time. A failure stops the run unless you continue."
+  ],
   "66900542779613c5": ["\"", ["font"], "\" isn't monospace"],
   "dda62607690bac8e": "Code and terminal need a fixed-width font, so the current font was kept.",
   "6a328224de0502b9": "default",
@@ -17951,7 +17992,6 @@
     ]
   ],
   "356a351409aa54b5": [["label"], " server"],
-  "7c16da895b8f6c2a": "Update",
   "b0c86b3130480d20": ["Switch off ", ["label"]],
   "84cc62623bcaa084": ["Switch on ", ["label"]],
   "9e36adf4dc5897ed": "Switch off",

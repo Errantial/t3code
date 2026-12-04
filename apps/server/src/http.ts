@@ -937,9 +937,25 @@ export const layerInstructionPutRoute = HttpRouter.add(
     if (Option.isNone(body))
       return HttpServerResponse.jsonUnsafe({ error: "invalid_request" }, { status: 400 });
     const store = yield* instructionStore;
+    const input = body.value;
     const result = yield* Effect.sync(() => {
       try {
-        return { ok: true as const, file: store.putFile(body.value) };
+        return {
+          ok: true as const,
+          file: store.putFile({
+            title: input.title,
+            content: input.content,
+            ...(input.id === undefined ? {} : { id: input.id }),
+            ...(input.kind === undefined ? {} : { kind: input.kind }),
+            ...(input.scope === undefined ? {} : { scope: input.scope }),
+            ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+            ...(input.filename === undefined ? {} : { filename: input.filename }),
+            ...(input.expectedRevision === undefined
+              ? {}
+              : { expectedRevision: input.expectedRevision }),
+            ...(input.updatedBy === undefined ? {} : { updatedBy: input.updatedBy }),
+          }),
+        };
       } catch (error) {
         return { ok: false as const, error };
       }
@@ -960,9 +976,29 @@ export const layerInstructionSyncRoute = HttpRouter.add(
     if (Option.isNone(body))
       return HttpServerResponse.jsonUnsafe({ error: "invalid_request" }, { status: 400 });
     const store = yield* instructionStore;
+    const input = body.value;
     const result = yield* Effect.sync(() => {
       try {
-        return { ok: true as const, sync: store.setSync(body.value) };
+        return {
+          ok: true as const,
+          sync: store.setSync({
+            fileId: input.fileId,
+            ...(input.id === undefined ? {} : { id: input.id }),
+            targets: input.targets.map((target) => ({
+              provider: target.provider,
+              scope: target.scope,
+              ...(target.projectId === undefined ? {} : { projectId: target.projectId }),
+              ...(target.environmentId === undefined
+                ? {}
+                : { environmentId: target.environmentId }),
+              ...(target.workspaceRoot === undefined
+                ? {}
+                : { workspaceRoot: target.workspaceRoot }),
+              ...(target.path === undefined ? {} : { path: target.path }),
+              ...(target.filename === undefined ? {} : { filename: target.filename }),
+            })),
+          }),
+        };
       } catch (error) {
         return { ok: false as const, error };
       }

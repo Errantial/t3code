@@ -6,6 +6,7 @@ import {
   type FleetRelease,
   type FleetStatusResult,
   type FleetUpdateResult,
+  type FleetUpdateVariant,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -17,6 +18,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSelfUpdate from "../cloud/selfUpdate.ts";
 
 const FLEET_RELEASE_REPOSITORY = "Errantial/t3onsteroids";
+const FLEET_RELEASE_CHECKSUMS_FILE = "SHA256SUMS.txt";
 const GITHUB_API = "https://api.github.com";
 
 const GithubRelease = Schema.Struct({
@@ -40,23 +42,55 @@ function releaseVersionFromAssets(names: ReadonlyArray<string>): string | null {
   return versions.size === 1 ? [...versions][0]! : null;
 }
 
-function fleetMachineStatus(descriptor: ExecutionEnvironmentDescriptor): FleetMachineStatus {
+/** How this install receives a release, and whether the fleet updater can drive it. */
+function fleetMachineVariant(descriptor: ExecutionEnvironmentDescriptor): {
+  readonly variant: FleetUpdateVariant;
+  readonly supported: boolean;
+  readonly reason?: string;
+} {
   const platform = descriptor.platform;
-  const variant =
-    platform.os === "windows" && descriptor.capabilities.serverSelfUpdate === "desktop-managed"
-      ? ("windows-desktop" as const)
-      : platform.os === "linux" && descriptor.capabilities.serverSelfUpdate === "boot-service"
-        ? ("linux-service" as const)
-        : ("manual" as const);
+  const selfUpdate = descriptor.capabilities.serverSelfUpdate;
+  if (platform.os === "windows" && selfUpdate === "desktop-managed") {
+    return descriptor.capabilities.desktopAppUpdate === true
+      ? { variant: "windows-desktop", supported: true }
+      : {
+          variant: "windows-desktop",
+          supported: false,
+          reason:
+            "The desktop app on this machine cannot receive updates from its server. Update it from its own window.",
+        };
+  }
+  if (platform.os === "linux" && selfUpdate === "boot-service") {
+    return { variant: "linux-service", supported: true };
+  }
+  if (platform.os === "windows") {
+    return {
+      variant: "manual",
+      supported: false,
+      reason:
+        "This Windows install has no desktop app updater. Run the installer or `t3 update` by hand.",
+    };
+  }
+  return {
+    variant: "manual",
+    supported: false,
+    reason:
+      selfUpdate === undefined || selfUpdate === null
+        ? "The T3 background service is not installed here. Run `t3 service install` or update by hand."
+        : `A ${platform.os}-${platform.arch} install cannot be updated from the fleet release.`,
+  };
+}
+
+export function fleetMachineStatus(descriptor: ExecutionEnvironmentDescriptor): FleetMachineStatus {
+  const { variant, supported, reason } = fleetMachineVariant(descriptor);
   return {
     environmentId: descriptor.environmentId,
     label: descriptor.label,
-    platform: `${platform.os}-${platform.arch}`,
+    platform: `${descriptor.platform.os}-${descriptor.platform.arch}`,
     variant,
     currentVersion: descriptor.serverVersion,
-    updateSupported: false,
-    reason:
-      "This rebuild can inspect fleet releases but does not install them; the Fleet Supervisor deploys.",
+    updateSupported: supported,
+    ...(reason === undefined ? {} : { reason }),
   };
 }
 
@@ -189,6 +223,10 @@ const makeService = Effect.fn("FleetUpdates.makeService")(function* () {
       toVersion: release.version,
       ...(reason === undefined ? {} : { reason }),
     });
+    if (!machine.updateSupported) {
+      return result("unsupported", machine.reason ?? "This machine cannot update itself.");
+    }
+    if (machine.currentVersion === release.version) return result("current");
     if (dryRun) return result("planned");
     if (input.confirm !== true) {
       return yield* new FleetUpdateError({
@@ -200,16 +238,32 @@ const makeService = Effect.fn("FleetUpdates.makeService")(function* () {
       return result("unsupported", "The self-update service is unavailable on this machine.");
     }
     const updated = yield* selfUpdate.value
-      .update({ targetVersion: release.version })
+      .update({
+        targetVersion: release.version,
+        release: { tag: release.tag, checksumsFile: FLEET_RELEASE_CHECKSUMS_FILE },
+      })
       .pipe(Effect.result);
-    return updated._tag === "Failure"
-      ? result("failed", updated.failure.message)
-      : updated.success.targetVersion === release.version
-        ? result("accepted")
-        : result(
-            "failed",
-            `The machine offered ${updated.success.targetVersion}, not ${release.version}.`,
-          );
+    if (updated._tag === "Failure") return result("failed", updated.failure.message);
+    if (updated.success.targetVersion !== release.version) {
+      return result(
+        "failed",
+        `The machine offered ${updated.success.targetVersion}, not ${release.version}.`,
+      );
+    }
+    if (
+      updated.success.method === "desktop-app" &&
+      updated.success.desktopUpdateToken !== undefined
+    ) {
+      // Let the response leave before the app quits to install. The token is one-shot.
+      const token = updated.success.desktopUpdateToken;
+      yield* Effect.forkDetach(
+        Effect.sleep(Duration.seconds(2)).pipe(
+          Effect.andThen(selfUpdate.value.commitDesktopUpdate(token)),
+          Effect.ignore,
+        ),
+      );
+    }
+    return result("accepted");
   });
 
   return FleetUpdates.of({ status, update });
