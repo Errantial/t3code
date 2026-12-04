@@ -324,6 +324,8 @@ export const OrchestratorMcpCreateSwarmInput = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(12),
   ),
+  /** Optional per-member turn budget recorded with the swarm. */
+  maxTurns: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpCreateSwarmInput = typeof OrchestratorMcpCreateSwarmInput.Type;
@@ -350,6 +352,7 @@ export type OrchestratorMcpSwarmMemberFailure = typeof OrchestratorMcpSwarmMembe
 
 export const OrchestratorMcpCreateSwarmResult = Schema.Struct({
   title: TrimmedNonEmptyString,
+  swarmId: Schema.optional(Schema.String),
   launched: Schema.Array(OrchestratorMcpSwarmMemberResult),
   failed: Schema.Array(OrchestratorMcpSwarmMemberFailure),
 });

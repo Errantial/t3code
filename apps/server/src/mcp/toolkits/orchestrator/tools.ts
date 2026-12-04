@@ -441,12 +441,32 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
+const SwarmRetryTool = Tool.make("swarm_retry", {
+  description:
+    "Re-launch failed or cancelled members of a recorded swarm, keeping their stored task, title, provider and model. Optional `keys` limits it to those member keys.",
+  parameters: Schema.Struct({
+    swarmId: TrimmedNonEmptyString,
+    keys: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  }),
+  success: Schema.Struct({
+    swarmId: Schema.String,
+    retried: Schema.Array(Schema.String),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Retry swarm members")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
   CreateSwarmTool,
   SwarmStatusTool,
   SwarmCancelTool,
+  SwarmRetryTool,
   TaskStatusTool,
   TaskCancelTool,
   WorkflowStopTool,
