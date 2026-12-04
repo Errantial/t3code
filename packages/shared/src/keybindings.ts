@@ -131,6 +131,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+o", command: "editor.openFavorite" },
   { key: "mod+shift+[", command: "thread.previous" },
   { key: "mod+shift+]", command: "thread.next" },
+  // Browsers reserve Ctrl+Tab for their own tab strip; the desktop app receives it.
+  { key: "ctrl+tab", command: "thread.next" },
+  { key: "ctrl+shift+tab", command: "thread.previous" },
   { key: "cmd+shift+[", command: "terminal.previous", when: "terminalFocus && isMac" },
   { key: "cmd+shift+]", command: "terminal.next", when: "terminalFocus && isMac" },
   { key: "mod+shift+c", command: "thread.copyReference", when: "!terminalFocus" },

@@ -18,6 +18,7 @@ import {
   orderItemsByPreferredIds,
   pinOrderKeyBetween,
   pinnedThreadSection,
+  resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
   resolveSidebarRowStatus,
   resolveSidebarThreadStatus,
@@ -1959,5 +1960,48 @@ describe("pinnedThreadSection", () => {
     expect(pinnedThreadSection({ pinnedOnTop: false, workingShelfEnabled: true })).toBe("working");
     expect(pinnedThreadSection({ pinnedOnTop: false, workingShelfEnabled: false })).toBe("active");
     expect(pinnedThreadSection({ pinnedOnTop: true, workingShelfEnabled: true })).toBe("pinned");
+  });
+});
+
+describe("resolveAdjacentThreadId", () => {
+  const ids = ["one", "two", "three"] as const;
+
+  it("moves one row in the visible order", () => {
+    expect(
+      resolveAdjacentThreadId({ threadIds: ids, currentThreadId: "two", direction: "next" }),
+    ).toBe("three");
+    expect(
+      resolveAdjacentThreadId({ threadIds: ids, currentThreadId: "two", direction: "previous" }),
+    ).toBe("one");
+  });
+
+  it("wraps at both ends", () => {
+    expect(
+      resolveAdjacentThreadId({ threadIds: ids, currentThreadId: "three", direction: "next" }),
+    ).toBe("one");
+    expect(
+      resolveAdjacentThreadId({ threadIds: ids, currentThreadId: "one", direction: "previous" }),
+    ).toBe("three");
+  });
+
+  it("starts from an end when no current row is visible", () => {
+    expect(
+      resolveAdjacentThreadId({ threadIds: ids, currentThreadId: null, direction: "next" }),
+    ).toBe("one");
+    expect(
+      resolveAdjacentThreadId({ threadIds: ids, currentThreadId: null, direction: "previous" }),
+    ).toBe("three");
+    expect(
+      resolveAdjacentThreadId({ threadIds: ids, currentThreadId: "hidden", direction: "next" }),
+    ).toBe("one");
+    expect(
+      resolveAdjacentThreadId({ threadIds: ids, currentThreadId: "hidden", direction: "previous" }),
+    ).toBe("three");
+  });
+
+  it("returns null for an empty sidebar", () => {
+    expect(
+      resolveAdjacentThreadId({ threadIds: [], currentThreadId: null, direction: "next" }),
+    ).toBeNull();
   });
 });

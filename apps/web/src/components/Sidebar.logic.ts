@@ -916,20 +916,15 @@ export function resolveAdjacentThreadId<T>(input: {
     return null;
   }
 
-  if (currentThreadId === null) {
+  // A hidden current row (collapsed shelf or folder) traverses from the matching end.
+  const currentIndex = currentThreadId === null ? -1 : threadIds.indexOf(currentThreadId);
+  if (currentIndex === -1) {
     return direction === "previous" ? (threadIds.at(-1) ?? null) : (threadIds[0] ?? null);
   }
 
-  const currentIndex = threadIds.indexOf(currentThreadId);
-  if (currentIndex === -1) {
-    return null;
-  }
-
-  if (direction === "previous") {
-    return currentIndex > 0 ? (threadIds[currentIndex - 1] ?? null) : null;
-  }
-
-  return currentIndex < threadIds.length - 1 ? (threadIds[currentIndex + 1] ?? null) : null;
+  const offset = direction === "previous" ? -1 : 1;
+  const nextIndex = (currentIndex + offset + threadIds.length) % threadIds.length;
+  return threadIds[nextIndex] ?? null;
 }
 
 export type SidebarThreadStatus =

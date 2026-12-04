@@ -266,6 +266,38 @@ describe("thread undo shortcut", () => {
   });
 });
 
+describe("thread traversal shortcuts", () => {
+  it("binds Ctrl+Tab to the next thread and Ctrl+Shift+Tab to the previous", () => {
+    for (const platform of ["Linux x86_64", "MacIntel"]) {
+      assert.equal(
+        resolveShortcutCommand(event({ key: "Tab", ctrlKey: true }), DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform,
+        }),
+        "thread.next",
+      );
+      assert.equal(
+        resolveShortcutCommand(
+          event({ key: "Tab", ctrlKey: true, shiftKey: true }),
+          DEFAULT_RESOLVED_KEYBINDINGS,
+          { platform },
+        ),
+        "thread.previous",
+      );
+    }
+  });
+
+  it("labels the traversal shortcuts in the keybindings settings", () => {
+    assert.equal(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "thread.next", "Linux x86_64"),
+      "Ctrl+Tab",
+    );
+    assert.equal(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "thread.previous", "Linux x86_64"),
+      "Ctrl+Shift+Tab",
+    );
+  });
+});
+
 describe("split/new/close terminal shortcuts", () => {
   it("supports when expressions", () => {
     const keybindings = compile([
