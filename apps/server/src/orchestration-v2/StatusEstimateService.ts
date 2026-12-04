@@ -20,12 +20,18 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
-import { isActiveRun, isTerminalRunStatus } from "./ThreadManagementService.ts";
+import {
+  ACTIVE_RUN_STATUSES,
+  isActiveRun,
+  isTerminalRunStatus,
+} from "./ThreadManagementService.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -37,6 +43,9 @@ const MAX_MESSAGE_CHARS = 500;
 const MAX_PLAN_STEPS = 12;
 const MAX_RECENT_ITEMS = 14;
 const MAX_ITEM_CHARS = 220;
+/** Estimator calls run at low priority and never fan out across every working thread. */
+const MAX_MODEL_CALLS = 2;
+const MAX_ESTIMATING_THREADS = 8;
 
 const truncate = (value: string, max: number) => {
   const compact = value.replace(/\s+/g, " ").trim();
@@ -178,6 +187,7 @@ const make = Effect.gen(function* () {
 
   const trackers = yield* Ref.make(new Map<ThreadId, Tracker>());
   const hub = yield* PubSub.unbounded<StatusEstimateState>();
+  const modelCalls = yield* Semaphore.make(MAX_MODEL_CALLS);
 
   const readTracker = (threadId: ThreadId): Effect.Effect<Tracker> =>
     Ref.get(trackers).pipe(Effect.map((map) => map.get(threadId) ?? emptyTracker));
@@ -200,31 +210,39 @@ const make = Effect.gen(function* () {
 
   const get = (threadId: ThreadId) => readTracker(threadId).pipe(Effect.map((t) => t.state));
 
+  // Subscribe before reading the snapshot so an update cannot slip between the two.
   const subscribe = (threadId: ThreadId): Stream.Stream<StatusEstimateState> =>
-    Stream.concat(
-      Stream.fromEffect(get(threadId)).pipe(
-        Stream.flatMap((state) => (state === null ? Stream.empty : Stream.make(state))),
-      ),
-      Stream.fromPubSub(hub).pipe(Stream.filter((state) => state.threadId === threadId)),
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(hub);
+        const latest = yield* get(threadId);
+        return Stream.concat(
+          latest === null ? Stream.empty : Stream.make(latest),
+          Stream.fromSubscription(subscription).pipe(
+            Stream.filter((state) => state.threadId === threadId),
+          ),
+        );
+      }),
     );
 
   const publishDone = Effect.fn("StatusEstimateService.publishDone")(function* (
     threadId: ThreadId,
-    runId: OrchestrationV2Run["id"],
+    run: OrchestrationV2Run,
   ) {
     const tracker = yield* readTracker(threadId);
-    if (tracker.activeRunId !== runId && tracker.state?.runId !== runId) return;
+    if (tracker.activeRunId !== run.id && tracker.state?.runId !== run.id) return;
     const now = yield* DateTime.now;
+    const failed = run.status !== "completed";
     yield* writeTracker(threadId, (current) => ({
       ...current,
       activeRunId: null,
     }));
     yield* publish({
       threadId,
-      runId,
+      runId: run.id,
       phase: "done",
-      percent: 100,
-      status: "Done",
+      percent: failed ? (tracker.state?.percent ?? 0) : 100,
+      status: run.status === "failed" ? "Failed" : failed ? "Stopped" : "Done",
       details: null,
       updatedAt: now,
       expiresAt: DateTime.add(now, { milliseconds: STATUS_ESTIMATE_DONE_LINGER_MS }),
@@ -235,22 +253,53 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     settings: ServerSettings,
   ) {
-    const projection = yield* orchestrator
-      .getThreadProjection(threadId)
-      .pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : Effect.logDebug("status estimate: thread projection failed", {
-                threadId,
-                cause,
-              }).pipe(Effect.as(null)),
-        ),
+    const loaded = yield* Effect.gen(function* () {
+      const active = yield* orchestrator.getThreadRecords(threadId, ["runs"], {
+        runStatuses: [...ACTIVE_RUN_STATUSES],
+      });
+      const run = active.runs.filter(isActiveRun).at(-1);
+      if (run === undefined) return null;
+      const [ownActivity, ownMessages, requestMessages] = yield* Effect.all(
+        [
+          orchestrator.getThreadRecords(threadId, ["plans", "turnItems"], {
+            turnItemRunId: run.id,
+          }),
+          orchestrator.getThreadRecords(threadId, ["messages"], {
+            messageRunIds: [run.id],
+            recentMessageLimit: 6,
+          }),
+          orchestrator.getThreadRecords(threadId, ["messages"], {
+            messageIds: [run.userMessageId],
+          }),
+        ],
+        { concurrency: 1 },
       );
-    if (projection === null) return false;
-
-    const run = projection.runs.filter(isActiveRun).at(-1);
-    if (run === undefined) return false;
+      const messages = [
+        ...requestMessages.messages,
+        ...ownMessages.messages.filter((message) => message.id !== run.userMessageId),
+      ];
+      return {
+        run,
+        projection: {
+          thread: active.thread,
+          runs: active.runs,
+          messages,
+          plans: ownActivity.plans,
+          turnItems: ownActivity.turnItems,
+        },
+      };
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logDebug("status estimate: thread records failed", {
+              threadId,
+              cause,
+            }).pipe(Effect.as(null)),
+      ),
+    );
+    if (loaded === null) return false;
+    const { projection, run } = loaded;
 
     yield* writeTracker(threadId, (tracker) => ({
       ...tracker,
@@ -265,23 +314,25 @@ const make = Effect.gen(function* () {
     const cwd = projection.thread.worktreePath ?? project.value.workspaceRoot;
     const now = yield* DateTime.now;
     const summary = buildStatusEstimateSummary({ projection, runId: run.id, now });
-    const result = yield* textGeneration
-      .generateStatusEstimate({
-        cwd,
-        summary,
-        instructions: settings.statusEstimatePrompt,
-        modelSelection: resolveStatusEstimateModelSelection(settings),
-        projectId: projection.thread.projectId,
-      })
-      .pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : Effect.logDebug("status estimate: model call failed", { threadId, cause }).pipe(
-                Effect.as(null),
-              ),
+    const result = yield* modelCalls.withPermits(1)(
+      textGeneration
+        .generateStatusEstimate({
+          cwd,
+          summary,
+          instructions: settings.statusEstimatePrompt,
+          modelSelection: resolveStatusEstimateModelSelection(settings),
+          projectId: projection.thread.projectId,
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logDebug("status estimate: model call failed", { threadId, cause }).pipe(
+                  Effect.as(null),
+                ),
+          ),
         ),
-      );
+    );
     if (result === null) return true;
 
     yield* publish({
@@ -299,9 +350,31 @@ const make = Effect.gen(function* () {
 
   const start = Effect.fn("StatusEstimateService.start")(function* () {
     const fibers = yield* FiberMap.make<ThreadId>();
+    const activeLoops = yield* Ref.make<ReadonlySet<ThreadId>>(new Set());
 
-    const enqueue = (threadId: ThreadId) =>
-      FiberMap.run(fibers, threadId, { onlyIfMissing: true })(
+    const reconcile = Effect.fn("StatusEstimateService.reconcile")(function* () {
+      const snapshot = yield* orchestrator
+        .getShellSnapshot({})
+        .pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logDebug("status estimate: shell snapshot failed", { cause }).pipe(
+                  Effect.as(null),
+                ),
+          ),
+        );
+      if (snapshot === null) return;
+      for (const thread of [...snapshot.threads, ...snapshot.archivedThreads]) {
+        if (thread.activeRunId !== null) yield* enqueue(thread.id);
+      }
+    });
+
+    const enqueue = Effect.fn("StatusEstimateService.enqueue")(function* (threadId: ThreadId) {
+      const active = yield* Ref.get(activeLoops);
+      if (!active.has(threadId) && active.size >= MAX_ESTIMATING_THREADS) return;
+      yield* Ref.update(activeLoops, (current) => new Set(current).add(threadId));
+      yield* FiberMap.run(fibers, threadId, { onlyIfMissing: true })(
         Effect.gen(function* () {
           while (true) {
             const settings = yield* serverSettings.getSettings;
@@ -314,7 +387,10 @@ const make = Effect.gen(function* () {
               now,
             });
             if (waitMs > 0) yield* Effect.sleep(Duration.millis(waitMs));
-            const active = yield* estimateOnce(threadId, settings);
+            // Settings may have changed during the wait; never call with stale values.
+            const latestSettings = yield* serverSettings.getSettings;
+            if (!latestSettings.statusEstimateEnabled) return;
+            const active = yield* estimateOnce(threadId, latestSettings);
             if (!active) return;
             const calledAt = DateTime.toEpochMillis(yield* DateTime.now);
             yield* writeTracker(threadId, (current) => ({
@@ -328,8 +404,16 @@ const make = Effect.gen(function* () {
               ? Effect.interrupt
               : Effect.logWarning("status estimate loop failed", { threadId, cause }),
           ),
+          Effect.ensuring(
+            Ref.update(activeLoops, (current) => {
+              const next = new Set(current);
+              next.delete(threadId);
+              return next;
+            }),
+          ),
         ),
-      ).pipe(Effect.asVoid);
+      );
+    });
 
     const handleEvent = Effect.fn("StatusEstimateService.handleEvent")(function* (
       event: OrchestrationV2DomainEvent,
@@ -337,8 +421,11 @@ const make = Effect.gen(function* () {
       if (event.type === "run.updated") {
         const run = event.payload;
         if (isTerminalRunStatus(run.status)) {
+          // A cancelled queued run must not stop the loop estimating an earlier active run.
+          const tracker = yield* readTracker(run.threadId);
+          if (tracker.activeRunId !== run.id && tracker.state?.runId !== run.id) return;
           yield* FiberMap.remove(fibers, run.threadId);
-          yield* publishDone(run.threadId, run.id);
+          yield* publishDone(run.threadId, run);
           return;
         }
         if (!isActiveRun(run)) return;
@@ -361,6 +448,39 @@ const make = Effect.gen(function* () {
       yield* enqueue(event.threadId);
     });
 
+    const stopAll = FiberMap.clear(fibers).pipe(Effect.andThen(Ref.set(activeLoops, new Set())));
+
+    const settingsChanges = yield* serverSettings.subscribeChanges;
+    yield* forkParked(
+      Stream.runForEach(settingsChanges, (settings) =>
+        settings.statusEstimateEnabled ? reconcile() : stopAll,
+      ).pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("status estimate settings stream failed", { cause }),
+        ),
+      ),
+    );
+
+    const sweep = Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      yield* Ref.update(trackers, (current) => {
+        const next = new Map(current);
+        for (const [threadId, tracker] of next) {
+          if (
+            tracker.state?.phase === "done" &&
+            tracker.state.expiresAt !== null &&
+            DateTime.toEpochMillis(tracker.state.expiresAt) < DateTime.toEpochMillis(now)
+          ) {
+            next.delete(threadId);
+          }
+        }
+        return next;
+      });
+    });
+    yield* forkParked(sweep.pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.asVoid));
+
     yield* forkParked(
       Stream.runForEach(orchestrator.streamDomainEvents, handleEvent).pipe(
         Effect.catchCause((cause) =>
@@ -370,6 +490,8 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+
+    yield* reconcile();
   });
 
   return StatusEstimateService.of({ get, subscribe, start });

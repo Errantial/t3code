@@ -13,7 +13,10 @@ export function useStatusEstimate(
   environmentId: EnvironmentId,
   thread: Thread | undefined,
 ): StatusEstimateState | null {
-  const enabled = useServerConfigs().get(environmentId)?.settings.statusEstimateEnabled === true;
+  const config = useServerConfigs().get(environmentId);
+  const enabled =
+    config?.environment.capabilities.statusEstimate === true &&
+    config.settings.statusEstimateEnabled === true;
   const { data } = useEnvironmentQuery(
     enabled && thread
       ? orchestrationEnvironment.v2.statusEstimate({
@@ -23,8 +26,11 @@ export function useStatusEstimate(
       : null,
   );
   if (data === null || data === undefined) return null;
-  // A new turn starts before its first estimate: hide the previous turn's 100% state.
-  const latestRunId = thread?.latestRun?.runId;
-  if (latestRunId !== undefined && data.runId !== null && data.runId !== latestRunId) return null;
+  // A new turn starts before its first estimate: hide the previous turn's 100% state. The
+  // executing run is `runtime.activeRunId`; `latestRun` can be a queued run behind it.
+  const activeRunId = thread?.runtime?.activeRunId ?? thread?.latestRun?.runId;
+  if (activeRunId !== null && activeRunId !== undefined && data.runId !== activeRunId) {
+    return null;
+  }
   return data;
 }

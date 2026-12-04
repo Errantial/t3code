@@ -27,7 +27,11 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import {
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
 
 const INTERVAL_OPTIONS = [
   STATUS_ESTIMATE_MIN_INTERVAL_SECONDS,
@@ -48,8 +52,12 @@ export function StatusEstimateSettings() {
   const setting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const { environment, connectedEnvironments, target } = useSettingsScope();
+  const { environment, connectedEnvironments, target, targets: scopeTargets } = useSettingsScope();
   const environmentId = environment?.environmentId ?? null;
+  const scopeKey = scopeTargets
+    .map((entry) => `${entry.environmentId}:${entry.projectId}`)
+    .join(",");
+  const mixedPrompt = useScopedSettingsMixed(["statusEstimatePrompt"]);
   const providersByEnvironment = useEnvironmentProviders();
   const serverProviders =
     (environment?.serverConfig
@@ -252,13 +260,18 @@ export function StatusEstimateSettings() {
       >
         <div className="mt-3 max-w-2xl pb-3.5">
           <Textarea
+            key={`${scopeKey}:${mixedPrompt}:${settings.statusEstimatePrompt}`}
             aria-label={gt`Status estimate instructions`}
             onChange={() => {
               promptEdited.current = true;
             }}
             rows={3}
-            defaultValue={settings.statusEstimatePrompt}
-            placeholder={gt`e.g. This project ships with tests; treat a green test run as almost done.`}
+            defaultValue={mixedPrompt ? "" : settings.statusEstimatePrompt}
+            placeholder={
+              mixedPrompt
+                ? gt`Mixed. Enter instructions to apply to all selected targets.`
+                : gt`e.g. This project ships with tests; treat a green test run as almost done.`
+            }
             onBlur={(event) => {
               const value = event.target.value.trim();
               if (promptEdited.current && value !== settings.statusEstimatePrompt) {

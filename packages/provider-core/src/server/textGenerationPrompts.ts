@@ -556,7 +556,7 @@ export interface StatusEstimatePromptInput {
 export function buildStatusEstimatePrompt(input: StatusEstimatePromptInput) {
   const prompt = [
     "You estimate progress for a coding agent's current turn. You cannot see the repository; use only the summary.",
-    'Return strict JSON with exactly these keys: {"percent": <number from 0 to 100>, "status": "<short present-tense line, at most 120 characters>", "details": "<optional, at most 300 characters>"}',
+    'Return strict JSON with exactly these keys: {"percent": <number from 0 to 100>, "status": "<short present-tense line, at most 200 characters>", "details": "<optional, at most 1000 characters>"}',
     "",
     "Rules:",
     "- percent is a rough completion estimate, not measured progress. Start low and rise as work advances.",

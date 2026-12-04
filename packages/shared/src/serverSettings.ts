@@ -656,6 +656,10 @@ export function applyServerSettingsPatch(
     ...(patch.reviewGuideModelSelection !== undefined
       ? { reviewGuideModelSelection: patch.reviewGuideModelSelection }
       : {}),
+    // Whole-value replacement: a new model must not inherit the previous model's options.
+    ...(patch.statusEstimateModelSelection !== undefined
+      ? { statusEstimateModelSelection: patch.statusEstimateModelSelection }
+      : {}),
     ...(automaticGitFetchInterval !== undefined ? { automaticGitFetchInterval } : {}),
     ...(providerHealthRefreshInterval !== undefined ? { providerHealthRefreshInterval } : {}),
   };

@@ -73,3 +73,25 @@ it.effect("rejects a status estimate outside the percentage range", () =>
     assert.strictEqual(outcome.operation, "generateStatusEstimate");
   }),
 );
+
+it.effect("rejects extra keys in a status estimate", () =>
+  Effect.gen(function* () {
+    const textGeneration = fromRunner("Stub", (request) =>
+      decodeJsonReply(request, "Stub", '{"percent":40,"status":"Working","surprise":true}'),
+    );
+
+    const outcome = yield* textGeneration
+      .generateStatusEstimate({
+        cwd: process.cwd(),
+        summary: "User: fix tests",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("pi"),
+          model: "anthropic/claude-haiku-4-5",
+        },
+      })
+      .pipe(Effect.match({ onFailure: (error) => error, onSuccess: (result) => result }));
+
+    assert.instanceOf(outcome, TextGenerationError);
+    assert.strictEqual(outcome.operation, "generateStatusEstimate");
+  }),
+);

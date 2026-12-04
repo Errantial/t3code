@@ -17,7 +17,7 @@ export const StatusEstimateOutput = Schema.Struct({
   percent: StatusEstimatePercent,
   status: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   details: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
-});
+}).annotate({ parseOptions: { onExcessProperty: "error" } });
 export type StatusEstimateOutput = typeof StatusEstimateOutput.Type;
 
 export const StatusEstimatePhase = Schema.Literals(["estimate", "done"]);

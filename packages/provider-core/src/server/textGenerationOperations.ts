@@ -65,7 +65,10 @@ export const decodeJsonReply = <S extends Schema.Top>(
   provider: string,
   text: string,
 ) => {
-  const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(request.outputSchema));
+  const decodeOutput = Schema.decodeEffect(
+    Schema.fromJsonString(request.outputSchema),
+    request.operation === "generateStatusEstimate" ? { onExcessProperty: "error" } : undefined,
+  );
   return decodeOutput(extractJsonObject(text)).pipe(
     Effect.mapError(
       (cause) =>

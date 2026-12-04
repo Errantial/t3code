@@ -15,6 +15,7 @@ import {
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useEnvironmentScope } from "../../state/session";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   importPastedComposerText,
@@ -56,6 +57,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
+  AuthSettingsWriteScope,
 } from "@t3tools/contracts";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -1227,6 +1229,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     backgroundThread || hiddenThread ? undefined : activeThread,
   );
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
+  const canUpdateSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to keydown, window blur and the desktop paste-as-text event to arm plain-text paste
   useEffect(() => {
     // A background composer listens on its own form, so it never hears the main composer's keys.
@@ -3990,7 +3993,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 showStatus: settings.statusEstimateShowStatus,
                 showDetails: settings.statusEstimateShowDetails,
               }}
-              onDisable={() => updateEnvironmentSettings({ statusEstimateEnabled: false })}
+              onDisable={
+                canUpdateSettings
+                  ? () => updateEnvironmentSettings({ statusEstimateEnabled: false })
+                  : undefined
+              }
             />
           ) : null}
           {showComposerTopDrawer ? (

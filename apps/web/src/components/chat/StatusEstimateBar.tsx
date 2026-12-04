@@ -19,7 +19,8 @@ export function StatusEstimateBar({
 }: {
   state: StatusEstimateState;
   settings: StatusEstimateDisplaySettings;
-  onDisable: () => void;
+  /** Absent when this connection cannot write server settings. */
+  onDisable?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
@@ -90,14 +91,16 @@ export function StatusEstimateBar({
             />
           </button>
         ) : null}
-        <button
-          type="button"
-          aria-label={gt`Turn off status estimates`}
-          className="shrink-0 rounded p-0.5 hover:bg-accent hover:text-foreground"
-          onClick={onDisable}
-        >
-          <EyeOffIcon className="size-3.5" />
-        </button>
+        {onDisable ? (
+          <button
+            type="button"
+            aria-label={gt`Turn off status estimates`}
+            className="shrink-0 rounded p-0.5 hover:bg-accent hover:text-foreground"
+            onClick={onDisable}
+          >
+            <EyeOffIcon className="size-3.5" />
+          </button>
+        ) : null}
       </div>
       {showDetails && expanded ? (
         <p className="mt-1.5 border-t border-border/50 pt-1.5 whitespace-normal">{details}</p>

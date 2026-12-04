@@ -1095,3 +1095,23 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
     ).toBeNull();
   });
 });
+
+it("replaces the status estimate model selection instead of merging options", () => {
+  const current = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+    statusEstimateModelSelection: {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "cheap-model",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    },
+  });
+  const next = applyServerSettingsPatch(current, {
+    statusEstimateModelSelection: {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "other-model",
+    },
+  });
+  expect(next.statusEstimateModelSelection).toEqual({
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "other-model",
+  });
+});
