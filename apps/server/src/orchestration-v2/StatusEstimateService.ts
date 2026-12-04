@@ -369,7 +369,11 @@ const make = Effect.gen(function* () {
   const start = Effect.fn("StatusEstimateService.start")(function* () {
     const fibers = yield* FiberMap.make<ThreadId>();
     const activeLoops = yield* Ref.make<ReadonlySet<ThreadId>>(new Set());
-    const enabled = yield* Ref.make((yield* serverSettings.getSettings).statusEstimateEnabled);
+    const enabled = yield* serverSettings.getSettings.pipe(
+      Effect.map((settings) => settings.statusEstimateEnabled),
+      Effect.orElseSucceed(() => false),
+      Effect.flatMap(Ref.make),
+    );
 
     const reconcile = Effect.fn("StatusEstimateService.reconcile")(function* () {
       if (!(yield* Ref.get(enabled))) return;
