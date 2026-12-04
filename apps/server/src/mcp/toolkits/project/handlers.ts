@@ -526,13 +526,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             workspaceStrategy?.type === "existing_worktree"
               ? workspaceStrategy.worktreePath
               : project?.workspaceRoot;
-          const provider = OrchestrationMcp.withWorkspaceModels(providers, effortCwd).find(
-            (candidate) => candidate.instanceId === selected.instanceId,
+          const descriptorModel = OrchestrationMcp.workspaceModelForSelection(
+            providers,
+            selected,
+            effortCwd,
           );
-          const descriptorModel =
-            provider === undefined
-              ? undefined
-              : OrchestrationMcp.advertisedModel(provider, selected.model);
           const effort = yield* resolveEffortSelection({
             effort: input.effort,
             model: selected.model,

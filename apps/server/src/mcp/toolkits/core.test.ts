@@ -1110,6 +1110,9 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
       layerThreadToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        ),
         Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
       ),
     ),

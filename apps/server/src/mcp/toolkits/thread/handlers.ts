@@ -31,6 +31,8 @@ import {
   retainSupportedOptions,
 } from "../../modelEffort.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
+import { threadWorkspaceCwd, workspaceModelForSelection } from "../../OrchestratorMcpService.ts";
+import * as Project from "../../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
@@ -331,11 +333,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           projection: { thread },
         } = yield* readThread(input.threadId);
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-        const provider = providers.find(
-          (candidate) => candidate.instanceId === requested.instanceId,
-        );
-        const descriptors = provider?.models.find((model) => model.slug === requested.model)
-          ?.capabilities?.optionDescriptors;
+        const cwd = yield* threadWorkspaceCwd(yield* Project.ProjectService, thread);
+        const descriptors = workspaceModelForSelection(providers, requested, cwd)?.capabilities
+          ?.optionDescriptors;
         const effort =
           input.effort === undefined
             ? undefined

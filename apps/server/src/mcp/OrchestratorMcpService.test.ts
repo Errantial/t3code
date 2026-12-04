@@ -1564,6 +1564,29 @@ describe("OrchestratorMcpService", () => {
   );
 });
 
+const providerSnapshot = (input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly driver: ProviderDriverKind;
+  readonly model?: string;
+  readonly enabled?: boolean;
+}): ServerProvider => ({
+  instanceId: input.instanceId,
+  driver: input.driver,
+  enabled: input.enabled ?? true,
+  installed: input.enabled !== false,
+  version: input.enabled === false ? null : "test",
+  status: input.enabled === false ? "disabled" : "ready",
+  auth: { status: input.enabled === false ? "unknown" : "authenticated" },
+  ...(input.enabled === false ? { message: "Provider is disabled in T3 Code settings." } : {}),
+  checkedAt: "2026-09-13T00:00:00.000Z",
+  models:
+    input.model === undefined
+      ? []
+      : [{ slug: input.model, name: input.model, isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+});
+
 describe("OrchestratorMcpService provider resolution", () => {
   const parentThreadId = ThreadId.make("thread:mcp-providers-parent");
   const childThreadId = ThreadId.make("thread:mcp-providers-child");
@@ -1586,29 +1609,6 @@ describe("OrchestratorMcpService provider resolution", () => {
     capabilities: new Set(["orchestration"]),
     issuedAt: 1,
   };
-
-  const providerSnapshot = (input: {
-    readonly instanceId: ProviderInstanceId;
-    readonly driver: ProviderDriverKind;
-    readonly model?: string;
-    readonly enabled?: boolean;
-  }): ServerProvider => ({
-    instanceId: input.instanceId,
-    driver: input.driver,
-    enabled: input.enabled ?? true,
-    installed: input.enabled !== false,
-    version: input.enabled === false ? null : "test",
-    status: input.enabled === false ? "disabled" : "ready",
-    auth: { status: input.enabled === false ? "unknown" : "authenticated" },
-    ...(input.enabled === false ? { message: "Provider is disabled in T3 Code settings." } : {}),
-    checkedAt: "2026-09-13T00:00:00.000Z",
-    models:
-      input.model === undefined
-        ? []
-        : [{ slug: input.model, name: input.model, isCustom: false, capabilities: null }],
-    slashCommands: [],
-    skills: [],
-  });
 
   const providerRegistryLayer = (providers: ReadonlyArray<ServerProvider>) =>
     Layer.mock(ProviderRegistry.ProviderRegistry)({
@@ -5834,6 +5834,7 @@ describe("OrchestratorMcpService thread lookup", () => {
     shells: ReadonlyArray<OrchestrationV2ThreadShell>,
     sent: Ref.Ref<number>,
     overrides: Partial<ThreadManagementService.ThreadManagementService["Service"]> = {},
+    providers: ReadonlyArray<ServerProvider> = [],
   ) =>
     layerOrchestratorService.pipe(
       Layer.provide(
@@ -5860,7 +5861,9 @@ describe("OrchestratorMcpService thread lookup", () => {
             ...overrides,
           }),
           ServerSettings.layerTest(),
-          Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed(providers),
+          }),
           Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
             list: () => Effect.succeed([]),
           }),
@@ -5948,6 +5951,78 @@ describe("OrchestratorMcpService thread lookup", () => {
       assert.equal(read.message, `Thread ${bareId} is no longer available.`);
       assert.equal(send.message, `Thread ${bareId} was not found.`);
       assert.equal(wait.message, send.message);
+    }),
+  );
+
+  it.effect("sets effort from the worktree model catalog when sending with a model alias", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("opencode");
+      const cwd = "/work/project/worktree";
+      const target = {
+        ...launched,
+        worktreePath: cwd,
+        modelSelection: { instanceId, model: "local-alias" },
+      };
+      const provider: ServerProvider = {
+        ...providerSnapshot({ instanceId, driver: ProviderDriverKind.make("opencode") }),
+        models: [],
+        workspaceSnapshots: [
+          {
+            cwd,
+            checkedAt: "2026-09-13T00:00:00.000Z",
+            slashCommands: [],
+            skills: [],
+            models: [
+              {
+                slug: "local/model",
+                aliases: ["local-alias"],
+                name: "Local",
+                isCustom: false,
+                capabilities: {
+                  optionDescriptors: [
+                    {
+                      id: "variant",
+                      type: "select",
+                      label: "Variant",
+                      role: "reasoning",
+                      options: [{ id: "high", label: "High" }],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      };
+      const sent = yield* Ref.make(0);
+      const recorded = yield* Ref.make<
+        ThreadManagementService.ThreadManagementSendInput | undefined
+      >(undefined);
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        yield* mcp.sendToThread(client, { threadId: target.id, message: "hello", effort: "high" });
+      }).pipe(
+        Effect.provide(
+          service(
+            [target],
+            sent,
+            {
+              sendToThread: (input) =>
+                Ref.set(recorded, input).pipe(
+                  Effect.as({
+                    run: { id: RunId.make("run:effort"), status: "running" },
+                    delivery: "started",
+                  } as never),
+                ),
+            },
+            [provider],
+          ),
+        ),
+      );
+      assert.deepEqual((yield* Ref.get(recorded))?.modelSelection, {
+        ...target.modelSelection,
+        options: [{ id: "variant", value: "high" }],
+      });
     }),
   );
 

@@ -459,6 +459,30 @@ export const withWorkspaceModels = (
         return models === undefined ? provider : { ...provider, models };
       });
 
+export const workspaceModelForSelection = (
+  providers: ReadonlyArray<ServerProvider>,
+  selection: ModelSelection,
+  cwd: string | undefined,
+) => {
+  const provider = withWorkspaceModels(providers, cwd).find(
+    (candidate) => candidate.instanceId === selection.instanceId,
+  );
+  return provider === undefined ? undefined : advertisedModel(provider, selection.model);
+};
+
+export const threadWorkspaceCwd = (
+  projects: ProjectService.ProjectService["Service"],
+  thread: Pick<OrchestrationV2ThreadProjection["thread"], "projectId" | "worktreePath">,
+) =>
+  thread.worktreePath
+    ? Effect.succeed(thread.worktreePath)
+    : projects.getById(thread.projectId).pipe(
+        Effect.map((project) =>
+          Option.getOrUndefined(Option.map(project, ({ workspaceRoot }) => workspaceRoot)),
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
+
 const withV = (version: string) => (version.startsWith("v") ? version : `v${version}`);
 
 /**
@@ -1750,16 +1774,8 @@ const make = Effect.gen(function* () {
 
   const loadProviders = providerRegistry.getProviders;
 
-  /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
-    parent.thread.worktreePath
-      ? Effect.succeed(parent.thread.worktreePath)
-      : projects.getById(parent.thread.projectId).pipe(
-          Effect.map((project) =>
-            Option.getOrUndefined(Option.map(project, ({ workspaceRoot }) => workspaceRoot)),
-          ),
-          Effect.orElseSucceed(() => undefined),
-        );
+    threadWorkspaceCwd(projects, parent.thread);
 
   const scanWorkspace = (instanceId: ServerProvider["instanceId"], cwd: string) =>
     projects
@@ -3948,9 +3964,9 @@ const make = Effect.gen(function* () {
       if (input.effort !== undefined) {
         const providers = yield* loadProviders;
         const selection = target.thread.modelSelection;
-        const descriptors = providers
-          .find((provider) => provider.instanceId === selection.instanceId)
-          ?.models.find((model) => model.slug === selection.model)?.capabilities?.optionDescriptors;
+        const cwd = yield* parentWorkspaceCwd(target);
+        const descriptors = workspaceModelForSelection(providers, selection, cwd)?.capabilities
+          ?.optionDescriptors;
         const effort = yield* resolveEffortSelection({
           effort: input.effort,
           model: selection.model,
