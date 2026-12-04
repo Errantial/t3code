@@ -2802,29 +2802,39 @@ export const layerWithOptions = (
                     if (operationConcurrency !== undefined) {
                       // Marked busy above, so a queued turn cannot be released as idle while it
                       // waits. The wait stays interruptible so Stop can cancel a queued start.
-                      const lease = yield* operationAdmission
-                        .acquire({
-                          key: providerOperationConcurrencyKey({
-                            policy: operationConcurrency,
-                            driverKind: runtime.driver,
-                            instanceId: runtime.instanceId,
-                          }),
-                          supportedConcurrency: operationConcurrency.supportedConcurrency,
-                          operationId,
-                          ownerKey: `${providerSessionId}\u0000${input.providerThread.id}`,
-                        })
-                        .pipe(
-                          Effect.raceFirst(
-                            Deferred.await(operationAdmissionClosed).pipe(
-                              Effect.andThen(Effect.interrupt),
+                      yield* Effect.uninterruptibleMask((restore) =>
+                        restore(
+                          operationAdmission
+                            .acquire({
+                              key: providerOperationConcurrencyKey({
+                                policy: operationConcurrency,
+                                driverKind: runtime.driver,
+                                instanceId: runtime.instanceId,
+                              }),
+                              supportedConcurrency: operationConcurrency.supportedConcurrency,
+                              operationId,
+                              ownerKey: `${providerSessionId}\u0000${input.providerThread.id}`,
+                            })
+                            .pipe(
+                              Effect.raceFirst(
+                                Deferred.await(operationAdmissionClosed).pipe(
+                                  Effect.andThen(Effect.interrupt),
+                                ),
+                              ),
                             ),
+                        ).pipe(
+                          // Register before an interrupt can land: an unregistered lease would leak.
+                          Effect.tap((acquired) =>
+                            Ref.update(operationAdmissionLeases, (current) => {
+                              // A duplicate acquisition shares the original lease; never replace it.
+                              if (current.has(operationId)) return current;
+                              return new Map(current).set(operationId, {
+                                providerSessionId,
+                                release: acquired.release,
+                              });
+                            }),
                           ),
-                        );
-                      yield* Ref.update(operationAdmissionLeases, (current) =>
-                        new Map(current).set(operationId, {
-                          providerSessionId,
-                          release: lease.release,
-                        }),
+                        ),
                       );
                     }
                     const exit = yield* Effect.exit(run());

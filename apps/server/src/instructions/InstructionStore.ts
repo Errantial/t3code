@@ -180,9 +180,39 @@ export class InstructionStore {
     this.cached = index;
   }
 
+  /** Removes store-owned generated files that are still exactly what this store wrote. */
+  private removeWrittenPaths(
+    index: StoreIndex,
+    fileId: string,
+    paths: ReadonlyArray<string>,
+  ): void {
+    const written = index.written[fileId];
+    if (written === undefined) return;
+    for (const path of paths) {
+      const lastWrittenHash = written[path];
+      if (lastWrittenHash === undefined) continue;
+      if (
+        NodeFS.existsSync(path) &&
+        sha256(NodeFS.readFileSync(path, "utf8")) === lastWrittenHash
+      ) {
+        NodeFS.unlinkSync(path);
+      }
+      delete written[path];
+    }
+    if (Object.keys(written).length === 0) delete index.written[fileId];
+  }
+
   private materialize(index: StoreIndex, file: InstructionFile): void {
     const sync = index.syncs.find((candidate) => candidate.fileId === file.id);
     if (sync === undefined) return;
+    const profile = file.projectId === undefined ? undefined : index.profiles[file.projectId];
+    if (profile !== undefined) {
+      const selected =
+        profile.mode === "shared"
+          ? profile.shared
+          : (profile.environments[this.environmentId ?? ""] ?? []);
+      if (!selected.includes(file.id)) return;
+    }
     const written = (index.written[file.id] ??= {});
     for (const target of sync.targets) {
       const path = this.resolveTarget(target);
@@ -418,6 +448,22 @@ export class InstructionStore {
         ? [...index.syncs, sync]
         : index.syncs.map((candidate) => (candidate.id === sync.id ? sync : candidate));
     const next: StoreIndex = { ...index, syncs };
+    if (existing !== undefined) {
+      const nextPaths = new Set(
+        sync.targets.flatMap((target) => {
+          const path = this.resolveTarget(target);
+          return path === null ? [] : [path];
+        }),
+      );
+      this.removeWrittenPaths(
+        next,
+        file.id,
+        existing.targets.flatMap((target) => {
+          const path = this.resolveTarget(target);
+          return path === null || nextPaths.has(path) ? [] : [path];
+        }),
+      );
+    }
     this.materialize(next, file);
     this.save(next);
     return sync;
@@ -425,7 +471,21 @@ export class InstructionStore {
 
   removeSync(id: string): void {
     const index = this.load();
-    this.save({ ...index, syncs: index.syncs.filter((sync) => sync.id !== id) });
+    const sync = index.syncs.find((candidate) => candidate.id === id);
+    if (sync === undefined) return;
+    const next: StoreIndex = {
+      ...index,
+      syncs: index.syncs.filter((candidate) => candidate.id !== id),
+    };
+    this.removeWrittenPaths(
+      next,
+      sync.fileId,
+      sync.targets.flatMap((target) => {
+        const path = this.resolveTarget(target);
+        return path === null ? [] : [path];
+      }),
+    );
+    this.save(next);
   }
 
   setThreadAttachments(threadId: string, fileIds: ReadonlyArray<string>): ReadonlyArray<string> {

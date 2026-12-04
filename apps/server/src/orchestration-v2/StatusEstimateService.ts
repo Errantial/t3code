@@ -78,7 +78,7 @@ function planLines(plan: OrchestrationV2PlanArtifact): ReadonlyArray<string> {
       .slice(0, MAX_PLAN_STEPS)
       .map(
         (step) =>
-          `${step.status === "completed" ? "[x]" : step.status === "running" ? "[~]" : "[ ]"} ${step.text}`,
+          `${step.status === "completed" ? "[x]" : step.status === "running" ? "[~]" : "[ ]"} ${truncate(step.text, 220)}`,
       );
   }
   return [truncate(plan.markdown, 900)];
@@ -90,7 +90,7 @@ function itemLine(item: OrchestrationV2TurnItem): string {
     case "command_execution":
       return `Ran command (${status}): ${truncate(item.input, MAX_ITEM_CHARS)}`;
     case "file_change":
-      return `Edited ${item.fileName} (${status})`;
+      return `Edited ${truncate(item.fileName, 160)} (${status})`;
     case "file_search":
       return `Searched files (${status}): ${truncate(item.pattern ?? "", 120)}`;
     case "web_search":
@@ -102,7 +102,8 @@ function itemLine(item: OrchestrationV2TurnItem): string {
     case "assistant_message":
       return `Assistant message (${status}): ${truncate(item.text, MAX_ITEM_CHARS)}`;
     case "reasoning":
-      return `Reasoning (${status}): ${truncate(item.text, MAX_ITEM_CHARS)}`;
+      // Reasoning can hold sensitive exploratory detail; only its existence matters here.
+      return `Reasoning (${status})`;
     case "dynamic_tool":
       return `Tool ${item.toolName ?? "unknown"} (${status})`;
     case "subagent":
@@ -478,6 +479,8 @@ const make = Effect.gen(function* () {
         }
         return next;
       });
+      // Give threads refused by the concurrency cap a slot after a loop frees one.
+      yield* reconcile();
     });
     yield* forkParked(sweep.pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.asVoid));
 

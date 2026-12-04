@@ -95,7 +95,7 @@ export function StatusEstimateSettings() {
         serverScoped
         settingKeys={["statusEstimateEnabled"]}
         {...setting("status-estimate")}
-        description={gt`Show a model-written completion estimate above the composer while a thread works. The bar is labeled Estimate; it is not measured progress.`}
+        description={gt`Show a model-written completion estimate above the composer while a thread works. It sends a compact summary of the current turn (request, plan, recent tool activity and messages) to the selected model. The bar is labeled Estimate; it is not measured progress.`}
         control={
           <ScopedSwitch
             settingKeys={["statusEstimateEnabled"]}

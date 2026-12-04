@@ -223,12 +223,18 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             ),
         { concurrency: 4 },
       );
+      // Round-robin so a full local page cannot hide every linked-environment match.
+      const remote = reports.flatMap((report) => report.matches);
+      const merged: Array<(typeof local)[number] | (typeof remote)[number]> = [];
+      for (let index = 0; index < Math.max(local.length, remote.length); index += 1) {
+        const localMatch = local[index];
+        if (localMatch !== undefined) merged.push(localMatch);
+        const remoteMatch = remote[index];
+        if (remoteMatch !== undefined) merged.push(remoteMatch);
+      }
       return {
         currentThreadId: scope.thread?.threadId ?? null,
-        matches: [...local, ...reports.flatMap((report) => report.matches)].slice(
-          0,
-          input.limit ?? 50,
-        ),
+        matches: merged.slice(0, input.limit ?? 50),
         environments: [
           {
             environmentId: scope.environmentId,

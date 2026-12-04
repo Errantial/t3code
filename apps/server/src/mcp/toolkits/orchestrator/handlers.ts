@@ -155,6 +155,12 @@ const handlers = {
         });
       }
       const scope = yield* McpInvocationContext.McpInvocationContext;
+      if (scope.thread?.threadId !== swarm.architectThreadId) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Only the swarm's architect thread can retry its members.",
+        });
+      }
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       const { threads } = yield* readCaller();
       const live = yield* threads
@@ -394,12 +400,14 @@ const handlers = {
           ),
         );
       const wanted = new Set(input.taskIds);
+      const wantedTask = (taskId: string | null) =>
+        wanted.size === 0 || (taskId !== null && wanted.has(taskId as never));
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const candidates = subagents.filter(
         (member) =>
           member.origin === "app_owned" &&
-          wanted.has(member.id) &&
+          wantedTask(member.id) &&
           (member.status === "running" || member.status === "pending"),
       );
       const cancelled: Array<(typeof candidates)[number]["id"]> = [];
@@ -408,12 +416,12 @@ const handlers = {
         cancelled.push(member.id);
       }
       const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
-      if (registry._tag === "Some" && cancelled.length > 0) {
-        const cancelledIds = new Set<string>(cancelled);
+      if (registry._tag === "Some") {
         const swarms = yield* registry.value.listForThread(threadId);
         for (const swarm of swarms) {
           for (const member of swarm.members) {
-            if (member.taskId === null || !cancelledIds.has(member.taskId)) continue;
+            if (!wantedTask(member.taskId)) continue;
+            if (member.status === "completed" || member.status === "cancelled") continue;
             yield* registry.value.replaceMember(swarm.id, member.key, {
               ...member,
               status: "cancelled",
@@ -421,6 +429,9 @@ const handlers = {
               retryAfter: null,
               lastError: "Stopped by user.",
             });
+            if (member.taskId !== null && !cancelled.includes(member.taskId as never)) {
+              cancelled.push(member.taskId as never);
+            }
           }
         }
       }

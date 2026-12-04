@@ -54,3 +54,54 @@ it.effect("materialize stops on drift unless forced", () =>
     assert.include(yield* fileSystem.readFileString(target), "first");
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect("removing a sync deletes only files the store still owns", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-instructions-" });
+    const store = new InstructionStore(root, root);
+    const owned = path.join(root, "AGENTS.md");
+    const edited = path.join(root, "CLAUDE.md");
+    const file = store.putFile({ scope: "global", title: "Rules", content: "rules" });
+    const sync = store.setSync({
+      fileId: file.id,
+      targets: [
+        { provider: "custom", scope: "global", path: owned },
+        { provider: "custom", scope: "global", path: edited },
+      ],
+    });
+    assert.isTrue(yield* fileSystem.exists(owned));
+    yield* fileSystem.writeFileString(edited, "locally edited");
+
+    store.removeSync(sync.id);
+
+    assert.isFalse(yield* fileSystem.exists(owned));
+    assert.equal(yield* fileSystem.readFileString(edited), "locally edited");
+    assert.deepEqual(store.snapshot().syncs, []);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("changing sync targets removes generated files at dropped targets", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-instructions-" });
+    const store = new InstructionStore(root, root);
+    const first = path.join(root, "AGENTS.md");
+    const second = path.join(root, "CLAUDE.md");
+    const file = store.putFile({ scope: "global", title: "Rules", content: "rules" });
+    const sync = store.setSync({
+      fileId: file.id,
+      targets: [{ provider: "custom", scope: "global", path: first }],
+    });
+    store.setSync({
+      id: sync.id,
+      fileId: file.id,
+      targets: [{ provider: "custom", scope: "global", path: second }],
+    });
+
+    assert.isFalse(yield* fileSystem.exists(first));
+    assert.isTrue(yield* fileSystem.exists(second));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

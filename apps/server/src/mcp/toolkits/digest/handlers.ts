@@ -110,12 +110,14 @@ function digestAttention(
 ): DigestAttention {
   if (pending.some((request) => request.kind === "permission")) return "needs-approval";
   if (pending.length > 0) return "needs-input";
-  const statuses = new Set(runs.map((run) => run.status));
-  if (statuses.has("failed")) return "error";
-  if (statuses.has("running") || statuses.has("starting") || statuses.has("preparing"))
-    return "working";
+  if (runs.some(ThreadManagement.isActiveRun)) return "working";
+  // A thread that failed once and recovered is not in an error state now.
+  const latestTerminal = runs
+    .filter((run) => ThreadManagement.isTerminalRunStatus(run.status))
+    .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+  if (latestTerminal?.status === "failed") return "error";
   if (hasActionablePlan) return "plan-ready";
-  if (statuses.has("completed")) return "done";
+  if (latestTerminal?.status === "completed") return "done";
   return "idle";
 }
 

@@ -10,13 +10,18 @@ import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 
 import * as FleetUpdates from "../../../fleetUpdate/FleetUpdates.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 
 const base = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
-  dependencies: [McpInvocationContext.McpInvocationContext, FleetUpdates.FleetUpdates],
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    FleetUpdates.FleetUpdates,
+    ThreadManagement.ThreadManagementService,
+  ],
 };
 
 const environmentField = { environmentId: OrchestratorMcpEnvironmentTarget } as const;
@@ -35,7 +40,7 @@ const FleetStatusTool = Tool.make("fleet_status", {
 const FleetUpdateTool = Tool.make("fleet_update", {
   ...base,
   description:
-    "Plan a fleet update. Dry run by default. This rebuild reports the plan but does not install releases; the Fleet Supervisor deploys.",
+    "Update this machine from the fork release feed. Dry run unless confirmed, and requires a full-access operator or client.",
   parameters: Schema.Struct({
     ...environmentField,
     ...FleetUpdateInput.fields,
@@ -52,7 +57,7 @@ const handlers = {
       return yield* fleet.status(input.tag === undefined ? undefined : { tag: input.tag });
     }),
   ),
-  fleet_update: McpToolAccess.reads((input) =>
+  fleet_update: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const fleet = yield* FleetUpdates.FleetUpdates;
       const { environmentId: _environmentId, ...params } = input;
