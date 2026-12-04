@@ -999,6 +999,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("generated thread titles prompt custom style naming rename regenerate")],
   },
   {
+    id: "instruction-files",
+    title: msg("Instruction files"),
+    to: "/settings/threads",
+    targetId: "instruction-files",
+    searchTerms: [
+      msg("agents.md claude.md global project sync optional thread profile materialize"),
+    ],
+  },
+  {
     id: "app-version",
     title: msg("Version"),
     to: "/settings/about",

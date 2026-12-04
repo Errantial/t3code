@@ -41,6 +41,7 @@ import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import { FleetUpdatesSettings } from "./FleetUpdatesSettings";
+import { InstructionsPanel } from "./InstructionsPanel";
 import {
   canCheckForUpdate,
   getDesktopUpdateActionError,
@@ -2339,6 +2340,7 @@ export function ThreadsSettingsPanel() {
           />
         </AdvancedSettings>
       </SettingsSection>
+      <InstructionsPanel />
     </SettingsPageContainer>
   );
 }

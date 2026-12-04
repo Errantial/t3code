@@ -74,6 +74,8 @@ import {
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { newMessageId, newThreadId } from "~/lib/utils";
+import { putThreadAttachments } from "~/lib/instructionsApi";
+import { selectedInstructionIds, useInstructionPickerStore } from "~/lib/instructionPickerStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -1633,6 +1635,23 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
+      // Attach chosen instruction files before the turn starts so the first reply sees them.
+      const instructionIds =
+        isLocalDraftThread && draftId !== null ? selectedInstructionIds(draftId) : [];
+      if (instructionIds.length > 0) {
+        const attached = await settlePromise(() =>
+          putThreadAttachments(threadIdForSend, [...instructionIds]),
+        );
+        if (attached._tag === "Failure") {
+          toastManager.add(
+            stackedThreadToast({
+              type: "warning",
+              title: m(msg("Could not attach instruction files")),
+              description: m(msg("The thread starts without the selected instructions.")),
+            }),
+          );
+        }
+      }
       const startPromise = startThreadTurn({
         environmentId,
         input: {
@@ -1704,6 +1723,9 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
+        if (instructionIds.length > 0 && draftId !== null) {
+          useInstructionPickerStore.getState().clear(draftId);
+        }
         clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {
           releaseDraftAttachments(composerAttachmentsSnapshot);
