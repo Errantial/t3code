@@ -1910,6 +1910,38 @@ describe("Working section beta", () => {
     }
   });
 
+  it("keeps a folded pinned thread in Working through its exit grace", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(NOW));
+    const tracker = createInboxReturnTracker();
+    const pinned = makeThread({
+      id: ThreadId.make("pinned-grace"),
+      title: "pinned-grace",
+      runtime: running,
+      pinnedAt: "2026-06-01T00:00:00.000Z",
+    });
+    const inactive = { ...pinned, runtime: null };
+    const render = () =>
+      build({
+        threads: [inactive],
+        pinnedThreadsOnTop: false,
+        workingShelfExpanded: true,
+        isWorking: tracker.isWorking,
+        inboxReturnAt: tracker.returnedAt,
+      });
+    try {
+      tracker.observe([pinned], { includePinned: true });
+      tracker.observe([inactive], { includePinned: true });
+      expect(render().workingCount).toBe(1);
+      vi.advanceTimersByTime(2_000);
+      expect(render().workingCount).toBe(0);
+      expect(ids(render())).toEqual(["pinned-grace"]);
+    } finally {
+      tracker.observe(null);
+      vi.useRealTimers();
+    }
+  });
+
   it("orders the inbox by the latest return this device observed", () => {
     const layout = build({
       inboxReturnAt: (thread) =>

@@ -169,6 +169,19 @@ describe("createInboxReturnTracker", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("holds a folded pinned thread through the exit grace when asked", () => {
+    const tracker = createInboxReturnTracker();
+    const pinned = { ...thread("a", true), pinnedAt: "2026-06-01T00:00:01Z" };
+    const stopped = { ...pinned, runtime: null };
+    tracker.observe([pinned], { includePinned: true });
+    tracker.observe([stopped], { includePinned: true });
+    expect(tracker.isWorking(stopped)).toBe(true);
+    vi.advanceTimersByTime(2_000);
+    tracker.observe([stopped], { includePinned: true });
+    expect(tracker.isWorking(stopped)).toBe(false);
+    expect(tracker.returnedAt(stopped)).toBe(12_000);
+  });
+
   it.each(["interrupted", "cancelled", "rolled_back"] as const)(
     "holds a %s run, because the server can still settle it",
     (status) => {
