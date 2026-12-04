@@ -184,7 +184,7 @@ const make = Effect.gen(function* () {
                           : { providerInstanceId: member.providerInstanceId as never }),
                         ...(member.model === null ? {} : { model: member.model }),
                       },
-                clientRequestId: `swarm-auto:${swarm.id}:${member.key}:${member.attempt ?? 0}:${now}`,
+                clientRequestId: `swarm-auto:${swarm.id}:${member.key}:${member.attempt ?? 0}`,
               })
               .pipe(Effect.result);
             if (retry._tag === "Failure") {

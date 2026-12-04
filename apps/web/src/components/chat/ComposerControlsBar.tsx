@@ -171,7 +171,13 @@ export function ComposerControlsBar(props: {
       ? [
           {
             id: "instructions",
-            content: <ComposerInstructionPicker draftId={String(draftId)} size={controlSize} />,
+            content: (
+              <ComposerInstructionPicker
+                environmentId={environmentId}
+                draftId={String(draftId)}
+                size={controlSize}
+              />
+            ),
           },
         ]
       : []),

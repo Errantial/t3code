@@ -19,6 +19,8 @@ import {
   type DraftId,
   useComposerDraftStore,
 } from "../../composerDraftStore";
+import { putThreadAttachments } from "~/lib/instructionsApi";
+import { useInstructionPickerStore } from "~/lib/instructionPickerStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
 import type { buildMessageContext } from "../../lib/composerContextRecords";
@@ -99,6 +101,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     createdAt,
     attachmentsPromise,
     usesAttachmentUploads,
+    instructionIds,
     readFileBlockReason,
     buildOutgoingMessageContext,
     isCurrentSend,
@@ -113,6 +116,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly createdAt: string;
     readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
     readonly usesAttachmentUploads: boolean;
+    readonly instructionIds: ReadonlyArray<string>;
     readonly readFileBlockReason: () => string | null;
     readonly buildOutgoingMessageContext: (
       attachmentIds: ReadonlyArray<string>,
@@ -171,7 +175,10 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             ]),
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
-            start: (targetThreadId) => {
+            start: async (targetThreadId) => {
+              if (instructionIds.length > 0) {
+                await putThreadAttachments(targetThreadId, [...instructionIds]);
+              }
               return startThreadTurn({
                 environmentId,
                 input: {
@@ -227,6 +234,9 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       resetLocalDispatch();
       releasedComposer = true;
       await starts;
+      if (startedCount > 0 && draftId !== null && instructionIds.length > 0) {
+        useInstructionPickerStore.getState().clear(String(draftId));
+      }
       if (startedCount > 0) {
         toastManager.add(
           stackedThreadToast({

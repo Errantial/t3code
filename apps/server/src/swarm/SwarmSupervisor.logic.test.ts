@@ -81,6 +81,19 @@ describe("decideSwarmMember", () => {
     ).toEqual({ kind: "sync", status: "cancelled", lastError: "Stopped by user." });
   });
 
+  it("treats a stop as terminal, not a provider failure to retry", () => {
+    expect(decideSwarmMember({ ...base, status: "interrupted" })).toEqual({
+      kind: "sync",
+      status: "interrupted",
+      lastError: "Stopped before completion.",
+    });
+    expect(decideSwarmMember({ ...base, status: "cancelled" })).toEqual({
+      kind: "sync",
+      status: "cancelled",
+      lastError: "Stopped before completion.",
+    });
+  });
+
   it("trusts a live status over the stored one after a restart", () => {
     expect(decideSwarmMember({ ...base, status: "running", liveStatus: "completed" })).toEqual({
       kind: "sync",

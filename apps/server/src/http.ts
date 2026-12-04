@@ -907,9 +907,11 @@ const InstructionAttachmentsBody = Schema.Struct({
   threadId: Schema.String,
   fileIds: Schema.Array(Schema.String),
 });
+const InstructionSyncRemoveBody = Schema.Struct({ id: Schema.String });
 const decodeInstructionFileBody = Schema.decodeUnknownOption(InstructionFileBody);
 const decodeInstructionSyncBody = Schema.decodeUnknownOption(InstructionSyncBody);
 const decodeInstructionAttachmentsBody = Schema.decodeUnknownOption(InstructionAttachmentsBody);
+const decodeInstructionSyncRemoveBody = Schema.decodeUnknownOption(InstructionSyncRemoveBody);
 
 const instructionStore = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -1015,9 +1017,11 @@ export const layerInstructionSyncRemoveRoute = HttpRouter.add(
   Effect.gen(function* () {
     yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const body = (yield* request.json) as { readonly id: string };
+    const body = decodeInstructionSyncRemoveBody(yield* request.json);
+    if (Option.isNone(body))
+      return HttpServerResponse.jsonUnsafe({ error: "invalid_request" }, { status: 400 });
     const store = yield* instructionStore;
-    store.removeSync(body.id);
+    store.removeSync(body.value.id);
     return HttpServerResponse.jsonUnsafe({ removed: true });
   }),
 );

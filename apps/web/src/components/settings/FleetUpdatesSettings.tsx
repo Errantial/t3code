@@ -130,6 +130,13 @@ export function FleetUpdatesSettings() {
             ? { ...previous[key], result: next.value, updateError: undefined }
             : { ...previous[key], updateError: failureMessage(squashAtomCommandFailure(next)) },
       }));
+      if (
+        next._tag !== "Success" ||
+        next.value.action === "failed" ||
+        next.value.action === "unsupported"
+      ) {
+        break;
+      }
     }
     setBusyIds(new Set());
     setRefreshToken((token) => token + 1);

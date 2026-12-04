@@ -179,6 +179,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     if (policyRefusal !== undefined) {
       return yield* failWith(policyRefusal);
     }
+    if (input.release !== undefined && mirror !== undefined) {
+      return yield* failWith(
+        `This machine updates from ${mirror.organization}'s managed mirror, so it cannot install a fork release directly.`,
+      );
+    }
     if (capability === "desktop-managed") {
       const unsafeCrossing = input.channel === undefined ? null : crossesTrackUnsafely(input);
       if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);

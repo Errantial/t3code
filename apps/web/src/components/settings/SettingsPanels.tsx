@@ -2340,7 +2340,7 @@ export function ThreadsSettingsPanel() {
           />
         </AdvancedSettings>
       </SettingsSection>
-      <InstructionsPanel />
+      <InstructionsPanel environmentId={environmentId} />
     </SettingsPageContainer>
   );
 }

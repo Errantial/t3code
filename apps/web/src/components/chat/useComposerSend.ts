@@ -74,6 +74,7 @@ import {
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { newMessageId, newThreadId } from "~/lib/utils";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { putThreadAttachments } from "~/lib/instructionsApi";
 import { selectedInstructionIds, useInstructionPickerStore } from "~/lib/instructionPickerStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
@@ -403,6 +404,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const clientSettingsHydrated = useClientSettingsHydrated();
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
@@ -1451,6 +1453,10 @@ export function useComposerSend(input: ComposerSendInput) {
       );
     }
 
+    const draftInstructionIds =
+      isLocalDraftThread && draftId !== null && environmentId === primaryEnvironmentId
+        ? selectedInstructionIds(draftId)
+        : [];
     const turnAttachmentsPromise = prepareTurnAttachments({
       environmentId,
       attachments: composerAttachmentsSnapshot,
@@ -1468,6 +1474,7 @@ export function useComposerSend(input: ComposerSendInput) {
         createdAt: messageCreatedAt,
         attachmentsPromise: turnAttachmentsPromise,
         usesAttachmentUploads: turnUsesAttachmentUploads,
+        instructionIds: draftInstructionIds,
         readFileBlockReason: () => readLiveAttachmentCapabilities().fileBlockReason,
         buildOutgoingMessageContext,
         isCurrentSend: () => composerSendGenerationRef.current === sendGeneration,
@@ -1636,8 +1643,7 @@ export function useComposerSend(input: ComposerSendInput) {
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
       // Attach chosen instruction files before the turn starts so the first reply sees them.
-      const instructionIds =
-        isLocalDraftThread && draftId !== null ? selectedInstructionIds(draftId) : [];
+      const instructionIds = draftInstructionIds;
       if (instructionIds.length > 0) {
         const attached = await settlePromise(() =>
           putThreadAttachments(threadIdForSend, [...instructionIds]),

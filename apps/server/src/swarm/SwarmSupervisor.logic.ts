@@ -7,6 +7,7 @@ const RETRY_CAP_MS = 5 * 60_000;
 
 const SUCCESS_STATUSES = new Set(["completed", "succeeded", "idle"]);
 const FAILURE_STATUSES = new Set(["failed", "error", "cancelled", "interrupted", "rolled_back"]);
+const RETRYABLE_STATUSES = new Set(["failed", "error"]);
 const ACTIVE_STATUSES = new Set([
   "queued",
   "preparing",
@@ -75,6 +76,10 @@ export function decideSwarmMember(input: {
       return status === "cancelled" && input.status === "cancelled"
         ? { kind: "idle" }
         : { kind: "sync", status: "cancelled", lastError: "Stopped by user." };
+    }
+    // A stop is a person's decision; only provider failures are retried.
+    if (!RETRYABLE_STATUSES.has(status) && status !== "retry_scheduled") {
+      return { kind: "sync", status, lastError: "Stopped before completion." };
     }
     if (input.attempt >= maxAttempts) {
       const lastError = `Retries exhausted after ${input.attempt} attempts.`;

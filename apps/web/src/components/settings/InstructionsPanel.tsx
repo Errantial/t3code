@@ -1,4 +1,7 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { readPreparedConnection } from "~/state/session";
 import { useEffect, useState } from "react";
 
 import { Button } from "../ui/button";
@@ -79,8 +82,9 @@ const areaClass = "min-h-40";
 const selectClass =
   "h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ring-inset";
 
-export function InstructionsPanel() {
+export function InstructionsPanel(props: { environmentId: EnvironmentId | null }) {
   const gt = useGT();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [snapshot, setSnapshot] = useState<InstructionSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -92,6 +96,15 @@ export function InstructionsPanel() {
   const [profileMode, setProfileMode] = useState<"shared" | "per-environment">("shared");
   const [profileShared, setProfileShared] = useState<string[]>([]);
   const [profileEnvironments, setProfileEnvironments] = useState("");
+  const connection =
+    props.environmentId === null ? null : readPreparedConnection(props.environmentId);
+  const editable =
+    props.environmentId !== null &&
+    primaryEnvironmentId !== null &&
+    props.environmentId === primaryEnvironmentId &&
+    connection !== null &&
+    typeof window !== "undefined" &&
+    URL.parse(connection.httpBaseUrl)?.origin === window.location.origin;
 
   const refresh = async () => {
     try {
@@ -275,6 +288,16 @@ export function InstructionsPanel() {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
+
+  if (!editable) {
+    return (
+      <SettingsSection id="instruction-files" title={gt`Instruction files`}>
+        <p className="text-xs text-muted-foreground">
+          {gt`Instruction files are managed on the primary machine. Open its settings to edit them.`}
+        </p>
+      </SettingsSection>
+    );
+  }
 
   return (
     <>

@@ -16011,6 +16011,7 @@
   "0f57076adf6f5a04": ["Materialized ", ["_gt_1"], " target", ["_gt_2"]],
   "fd9862790591a89b": ["Stopped on ", ["_gt_1"], " drifted target", ["_gt_2"], "; review or force"],
   "dafeeedb44ded75d": "Instruction files",
+  "43ac30285b5259d6": "Instruction files are managed on the primary machine. Open its settings to edit them.",
   "37080e3313aa0212": "Global and project AGENTS.md/CLAUDE.md files, plus role and context files for individual threads. Sync targets are generated copies; edit the file here, not the target.",
   "8e999a3e77c6d9cc": "New file",
   "0a6af9ed5931b79b": "No files yet.",
