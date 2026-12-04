@@ -1,9 +1,18 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off effectFnOpportunity:off -- a small durable JSON registry beside the database.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off effectFnOpportunity:off -- imports legacy JSON records during startup.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
+import {
+  ThreadId,
+  type OrchestratorMcpCreateSwarmInput,
+  type OrchestratorMcpCreateSwarmResult,
+} from "@t3tools/contracts";
+import type * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 
 import * as ServerConfig from "../config.ts";
 
@@ -20,6 +29,8 @@ export interface SwarmMemberRecord {
   readonly target?: unknown;
   /** Automatic retries consumed so far; absent on records written before retries. */
   readonly attempt?: number;
+  readonly priorTurns?: number;
+  readonly replacementCount?: number;
   readonly maxAttempts?: number;
   /** When a scheduled retry becomes due; null while not waiting. */
   readonly retryAfter?: string | null;
@@ -34,12 +45,16 @@ export interface SwarmRecord {
   readonly title: string;
   readonly createdAt: string;
   readonly maxTurns: number | null;
+  readonly requestKey?: string;
+  readonly creationInput?: OrchestratorMcpCreateSwarmInput;
+  readonly creationResult?: OrchestratorMcpCreateSwarmResult;
   readonly members: ReadonlyArray<SwarmMemberRecord>;
 }
 
 export class SwarmRegistry extends Context.Service<
   SwarmRegistry,
   {
+    readonly serialize: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
     readonly create: (input: Omit<SwarmRecord, "id" | "createdAt">) => Effect.Effect<SwarmRecord>;
     readonly listForThread: (threadId: string) => Effect.Effect<ReadonlyArray<SwarmRecord>>;
     readonly listAll: () => Effect.Effect<ReadonlyArray<SwarmRecord>>;
@@ -53,69 +68,97 @@ export class SwarmRegistry extends Context.Service<
   }
 >()("t3/swarm/SwarmRegistry") {}
 
-interface FileShape {
-  readonly version: 1;
-  readonly swarms: ReadonlyArray<SwarmRecord>;
-}
+const make = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
+  const sql = yield* SqlClient.SqlClient;
+  const lock = yield* Semaphore.make(1);
+  const random = yield* SecureRandom.SecureRandom;
+  const file = NodePath.join(config.stateDir, "swarms.json");
+  const decode = (row: { readonly record_json: string }): SwarmRecord =>
+    JSON.parse(row.record_json) as SwarmRecord;
 
-const empty = (): FileShape => ({ version: 1, swarms: [] });
+  const insert = (record: SwarmRecord) =>
+    sql`INSERT OR IGNORE INTO fork_swarms (id, architect_thread_id, record_json)
+        VALUES (${record.id}, ${record.architectThreadId}, ${JSON.stringify(record)})`;
 
-export const layer = Layer.effect(
-  SwarmRegistry,
-  Effect.gen(function* () {
-    const config = yield* ServerConfig.ServerConfig;
-    const file = NodePath.join(config.stateDir, "swarms.json");
-    const read = (): FileShape => {
-      if (!NodeFS.existsSync(file)) return empty();
-      const parsed = JSON.parse(NodeFS.readFileSync(file, "utf8")) as Partial<FileShape>;
-      if (!Array.isArray(parsed.swarms)) throw new Error(`Invalid swarm registry at ${file}.`);
-      return { version: 1, swarms: parsed.swarms };
+  if (NodeFS.existsSync(file)) {
+    const legacy = JSON.parse(NodeFS.readFileSync(file, "utf8")) as {
+      readonly swarms?: ReadonlyArray<SwarmRecord>;
     };
-    const write = (value: FileShape) => {
-      NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
-      const temporary = `${file}.${process.pid}.tmp`;
-      NodeFS.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-      NodeFS.renameSync(temporary, file);
-    };
-    const update = (change: (current: FileShape) => FileShape) =>
-      Effect.sync(() => {
-        const next = change(read());
-        write(next);
-        return next;
+    if (!Array.isArray(legacy.swarms)) {
+      return yield* Effect.die(new Error(`Invalid swarm registry at ${file}.`));
+    }
+    yield* sql.withTransaction(Effect.forEach(legacy.swarms, insert, { discard: true }));
+  }
+
+  const get = Effect.fn("SwarmRegistry.get")(function* (id: string) {
+    const rows = yield* sql<{
+      readonly record_json: string;
+    }>`SELECT record_json FROM fork_swarms WHERE id = ${id}`.pipe(Effect.orDie);
+    return rows[0] === undefined ? undefined : decode(rows[0]);
+  });
+
+  const replace = Effect.fn("SwarmRegistry.replace")(function* (record: SwarmRecord) {
+    const rows = yield* sql<{
+      readonly record_json: string;
+    }>`UPDATE fork_swarms SET record_json = ${JSON.stringify(record)} WHERE id = ${record.id}
+       RETURNING record_json`.pipe(Effect.orDie);
+    return rows[0] === undefined ? undefined : decode(rows[0]);
+  });
+
+  return SwarmRegistry.of({
+    serialize: lock.withPermit,
+    create: Effect.fn("SwarmRegistry.create")(function* (input) {
+      const record: SwarmRecord = {
+        ...input,
+        id: `swarm_${yield* random.uuidV4()}`,
+        createdAt: new Date().toISOString(),
+      };
+      yield* insert(record).pipe(Effect.orDie);
+      return record;
+    }),
+    listForThread: (threadId) =>
+      sql<{
+        readonly record_json: string;
+      }>`SELECT record_json FROM fork_swarms WHERE architect_thread_id = ${threadId} ORDER BY rowid`.pipe(
+        Effect.orDie,
+        Effect.map((rows) => rows.map(decode)),
+      ),
+    listAll: () =>
+      sql<{
+        readonly record_json: string;
+      }>`SELECT record_json FROM fork_swarms ORDER BY rowid`.pipe(
+        Effect.orDie,
+        Effect.map((rows) => rows.map(decode)),
+      ),
+    get,
+    replace,
+    replaceMember: Effect.fn("SwarmRegistry.replaceMember")(function* (id, key, member) {
+      const record = yield* get(id);
+      if (record === undefined) return;
+      return yield* replace({
+        ...record,
+        members: record.members.map((candidate) => (candidate.key === key ? member : candidate)),
       });
-    return SwarmRegistry.of({
-      create: (input) =>
-        update((current) => {
-          const record: SwarmRecord = {
-            ...input,
-            id: `swarm_${Date.now().toString(36)}_${current.swarms.length + 1}`,
-            createdAt: new Date().toISOString(),
-          };
-          return { ...current, swarms: [...current.swarms, record] };
-        }).pipe(Effect.map((next) => next.swarms.at(-1)!)),
-      listForThread: (threadId) =>
-        Effect.sync(() => read().swarms.filter((swarm) => swarm.architectThreadId === threadId)),
-      listAll: () => Effect.sync(() => read().swarms),
-      get: (id) => Effect.sync(() => read().swarms.find((swarm) => swarm.id === id)),
-      replace: (record) =>
-        update((current) => ({
-          ...current,
-          swarms: current.swarms.map((swarm) => (swarm.id === record.id ? record : swarm)),
-        })).pipe(Effect.map((next) => next.swarms.find((swarm) => swarm.id === record.id))),
-      replaceMember: (id, key, member) =>
-        update((current) => ({
-          ...current,
-          swarms: current.swarms.map((swarm) =>
-            swarm.id === id
-              ? {
-                  ...swarm,
-                  members: swarm.members.map((candidate) =>
-                    candidate.key === key ? member : candidate,
-                  ),
-                }
-              : swarm,
-          ),
-        })).pipe(Effect.map((next) => next.swarms.find((swarm) => swarm.id === id))),
-    });
-  }),
-);
+    }),
+  });
+}).pipe(Effect.orDie);
+
+export const layer = Layer.effect(SwarmRegistry, make);
+
+export const serializeIfAvailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.serviceOption(SwarmRegistry).pipe(
+    Effect.flatMap((registry) =>
+      registry._tag === "Some" ? registry.value.serialize(effect) : effect,
+    ),
+  );
+
+export const memberTurnsUsed = Effect.fn("SwarmRegistry.memberTurnsUsed")(function* (
+  threads: ThreadManagement.ThreadManagementService["Service"],
+  member: SwarmMemberRecord,
+) {
+  const priorTurns = member.priorTurns ?? 0;
+  if (member.childThreadId === null) return priorTurns;
+  const { runs } = yield* threads.getThreadRecords(ThreadId.make(member.childThreadId), ["runs"]);
+  return priorTurns + runs.length;
+});

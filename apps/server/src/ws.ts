@@ -2897,11 +2897,13 @@ export const layerWsRpc = (
           if (registry._tag === "None") return { summaries: [] };
           const swarms = yield* registry.value.listAll();
           return {
-            summaries: swarms.map((swarm) => ({
-              architectThreadId: swarm.architectThreadId as never,
-              active: swarm.members.filter((member) => swarmMemberIsActive(member.status)).length,
-              total: swarm.members.length,
-            })),
+            summaries: swarms
+              .filter((swarm) => swarm.members.length > 0)
+              .map((swarm) => ({
+                architectThreadId: swarm.architectThreadId as never,
+                active: swarm.members.filter((member) => swarmMemberIsActive(member.status)).length,
+                total: swarm.members.length,
+              })),
           };
         }),
         [WS_METHODS.serverUpsertKeybinding]:

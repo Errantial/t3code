@@ -9,7 +9,6 @@ import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Semaphore from "effect/Semaphore";
 
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
@@ -50,7 +49,6 @@ const make = Effect.gen(function* () {
     environment._tag === "Some"
       ? yield* environment.value.getEnvironmentId
       : EnvironmentId.make("local");
-  const lock = Semaphore.makeUnsafe(1);
 
   const scopeFor = (
     run: OrchestrationV2Run,
@@ -69,12 +67,6 @@ const make = Effect.gen(function* () {
     client: undefined,
   });
 
-  const childTurns = (childThreadId: string) =>
-    threads.getThreadRecords(childThreadId as never, ["runs"]).pipe(
-      Effect.map((records) => records.runs.length),
-      Effect.orElseSucceed(() => 0),
-    );
-
   const childStatus = (childThreadId: string) =>
     threads.getThreadShell(childThreadId as never).pipe(
       Effect.map((shell) => {
@@ -86,143 +78,154 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => "unknown"),
     );
 
-  const tick = lock.withPermit(
-    Effect.gen(function* () {
-      if (registryOption._tag === "None") return;
-      const registry = registryOption.value;
-      const swarms = yield* registry.listAll();
-      const now = Date.now();
-      for (const swarm of swarms) {
-        yield* Effect.gen(function* () {
-          const architect = yield* threads
-            .getThreadRecords(swarm.architectThreadId as never, ["runs", "subagents"])
-            .pipe(Effect.orElseSucceed(() => undefined));
-          if (architect === undefined || architect.thread.deletedAt !== null) return;
-          const activeRun = latestActiveRun(architect.runs);
-          const live = new Map(
-            architect.subagents
-              .filter((member) => member.origin === "app_owned")
-              .map((member) => [member.id as string, member.status] as const),
-          );
-          for (const member of swarm.members) {
-            const liveStatus = member.taskId === null ? undefined : live.get(member.taskId);
-            const turnsUsed =
-              member.childThreadId === null ? 0 : yield* childTurns(member.childThreadId);
-            const effectiveLive =
-              liveStatus ??
-              (member.status === "running" || member.status === "pending"
-                ? member.childThreadId === null
-                  ? "failed"
-                  : yield* childStatus(member.childThreadId)
-                : undefined);
-            const decision = decideSwarmMember({
-              status: member.status,
-              liveStatus: effectiveLive,
-              attempt: member.attempt ?? 0,
-              maxAttempts: member.maxAttempts,
-              retryAfter: member.retryAfter,
-              autoRetry: member.autoRetry,
-              maxTurns: swarm.maxTurns,
-              turnsUsed,
-              architectActive: activeRun !== undefined,
-              nowMs: now,
-            });
-            if (decision.kind === "idle") continue;
-            if (decision.kind === "sync") {
-              if (decision.status === member.status && decision.lastError === member.lastError) {
-                continue;
-              }
-              yield* registry.replaceMember(swarm.id, member.key, {
-                ...member,
-                status: decision.status,
-                ...(decision.lastError === undefined ? {} : { lastError: decision.lastError }),
-                ...(decision.status === "failed" ? { retryAfter: null } : {}),
-              });
-              continue;
-            }
-            if (decision.kind === "schedule") {
-              yield* registry.replaceMember(swarm.id, member.key, {
-                ...member,
-                status: decision.status,
-                retryAfter: decision.retryAfter,
-                lastError: decision.lastError,
-              });
-              continue;
-            }
-            if (activeRun === undefined) continue;
-            const scope = scopeFor(activeRun, swarm.id, now);
-            if (decision.kind === "stop") {
-              const cancelled = yield* orchestrator
-                .cancelTask(scope, {
-                  taskId: member.taskId as never,
-                  reason: decision.reason,
-                })
-                .pipe(Effect.result);
-              if (cancelled._tag === "Success") {
-                yield* registry.replaceMember(swarm.id, member.key, {
-                  ...member,
-                  status: "budget_exhausted",
-                  lastError: decision.reason,
-                  autoRetry: false,
-                  retryAfter: null,
-                });
-              }
-              continue;
-            }
-            const retry = yield* orchestrator
-              .delegateTask(scope, {
-                task: member.task,
-                title: member.title,
-                mode: "async",
-                ...(member.isolation === undefined ? {} : { isolation: member.isolation }),
-                target:
-                  member.target !== undefined
-                    ? (member.target as OrchestratorMcpTarget)
-                    : {
-                        ...(member.providerInstanceId === ""
-                          ? {}
-                          : { providerInstanceId: member.providerInstanceId as never }),
-                        ...(member.model === null ? {} : { model: member.model }),
-                      },
-                clientRequestId: `swarm-auto:${swarm.id}:${member.key}:${member.attempt ?? 0}`,
-              })
-              .pipe(Effect.result);
-            if (retry._tag === "Failure") {
-              const attempt = (member.attempt ?? 0) + 1;
-              yield* registry.replaceMember(swarm.id, member.key, {
-                ...member,
-                attempt,
-                status: "retry_scheduled",
-                retryAfter: new Date(
-                  now + Math.min(15_000 * 2 ** Math.max(0, attempt - 1), 300_000),
-                ).toISOString(),
-                lastError: retry.failure.message,
-              });
+  const reconcile = Effect.gen(function* () {
+    if (registryOption._tag === "None") return;
+    const registry = registryOption.value;
+    const swarms = yield* registry.listAll();
+    const now = Date.now();
+    for (const swarm of swarms) {
+      if (swarm.requestKey !== undefined && swarm.creationResult === undefined) continue;
+      yield* Effect.gen(function* () {
+        const architect = yield* threads
+          .getThreadRecords(swarm.architectThreadId as never, ["runs", "subagents"])
+          .pipe(Effect.orElseSucceed(() => undefined));
+        if (architect === undefined || architect.thread.deletedAt !== null) return;
+        const activeRun = latestActiveRun(architect.runs);
+        const live = new Map(
+          architect.subagents
+            .filter((member) => member.origin === "app_owned")
+            .map((member) => [member.id as string, member.status] as const),
+        );
+        for (const member of swarm.members) {
+          const liveStatus = member.taskId === null ? undefined : live.get(member.taskId);
+          if (member.status === "cancelled" || member.status === "budget_exhausted") continue;
+          const turnsUsed =
+            swarm.maxTurns === null
+              ? (member.priorTurns ?? 0)
+              : yield* SwarmRegistry.memberTurnsUsed(threads, member).pipe(
+                  Effect.orElseSucceed(() => undefined),
+                );
+          if (turnsUsed === undefined) continue;
+          const effectiveLive =
+            liveStatus ??
+            (member.status === "running" || member.status === "pending"
+              ? member.childThreadId === null
+                ? "failed"
+                : yield* childStatus(member.childThreadId)
+              : undefined);
+          const decision = decideSwarmMember({
+            status: member.status,
+            liveStatus: effectiveLive,
+            attempt: member.attempt ?? 0,
+            maxAttempts: member.maxAttempts,
+            retryAfter: member.retryAfter,
+            autoRetry: member.autoRetry,
+            maxTurns: swarm.maxTurns,
+            turnsUsed,
+            architectActive: activeRun !== undefined,
+            nowMs: now,
+          });
+          if (decision.kind === "idle") continue;
+          if (decision.kind === "sync") {
+            if (decision.status === member.status && decision.lastError === member.lastError) {
               continue;
             }
             yield* registry.replaceMember(swarm.id, member.key, {
               ...member,
-              attempt: (member.attempt ?? 0) + 1,
-              status: retry.success.status,
-              taskId: retry.success.taskId,
-              childThreadId: retry.success.childThreadId,
-              providerInstanceId: retry.success.providerInstanceId,
-              model: retry.success.model,
-              retryAfter: null,
-              lastError: null,
+              status: decision.status,
+              ...(decision.lastError === undefined ? {} : { lastError: decision.lastError }),
+              ...(decision.status === "failed" || decision.status === "budget_exhausted"
+                ? { retryAfter: null }
+                : {}),
             });
+            continue;
           }
-        }).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Swarm supervisor could not reconcile a swarm.", {
-              swarmId: swarm.id,
-              cause,
-            }),
-          ),
-        );
-      }
-    }),
-  );
+          if (decision.kind === "schedule") {
+            yield* registry.replaceMember(swarm.id, member.key, {
+              ...member,
+              status: decision.status,
+              retryAfter: decision.retryAfter,
+              lastError: decision.lastError,
+            });
+            continue;
+          }
+          if (activeRun === undefined) continue;
+          const scope = scopeFor(activeRun, swarm.id, now);
+          if (decision.kind === "stop") {
+            const cancelled = yield* orchestrator
+              .cancelTask(scope, {
+                taskId: member.taskId as never,
+                reason: decision.reason,
+              })
+              .pipe(Effect.result);
+            if (cancelled._tag === "Success") {
+              yield* registry.replaceMember(swarm.id, member.key, {
+                ...member,
+                status: "budget_exhausted",
+                lastError: decision.reason,
+                autoRetry: false,
+                retryAfter: null,
+              });
+            }
+            continue;
+          }
+          const retry = yield* orchestrator
+            .delegateTask(scope, {
+              task: member.task,
+              title: member.title,
+              mode: "async",
+              ...(member.isolation === undefined ? {} : { isolation: member.isolation }),
+              target:
+                member.target !== undefined
+                  ? (member.target as OrchestratorMcpTarget)
+                  : {
+                      ...(member.providerInstanceId === ""
+                        ? {}
+                        : { providerInstanceId: member.providerInstanceId as never }),
+                      ...(member.model === null ? {} : { model: member.model }),
+                    },
+              clientRequestId: `swarm-auto:${swarm.id}:${member.key}:${member.replacementCount ?? 0}:${member.attempt ?? 0}`,
+            })
+            .pipe(Effect.result);
+          if (retry._tag === "Failure") {
+            const attempt = (member.attempt ?? 0) + 1;
+            yield* registry.replaceMember(swarm.id, member.key, {
+              ...member,
+              attempt,
+              status: "retry_scheduled",
+              retryAfter: new Date(
+                now + Math.min(15_000 * 2 ** Math.max(0, attempt - 1), 300_000),
+              ).toISOString(),
+              lastError: retry.failure.message,
+            });
+            continue;
+          }
+          yield* registry.replaceMember(swarm.id, member.key, {
+            ...member,
+            attempt: (member.attempt ?? 0) + 1,
+            priorTurns: turnsUsed,
+            replacementCount: (member.replacementCount ?? 0) + 1,
+            status: retry.success.status,
+            taskId: retry.success.taskId,
+            childThreadId: retry.success.childThreadId,
+            providerInstanceId: retry.success.providerInstanceId,
+            model: retry.success.model,
+            retryAfter: null,
+            lastError: null,
+          });
+        }
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Swarm supervisor could not reconcile a swarm.", {
+            swarmId: swarm.id,
+            cause,
+          }),
+        ),
+      );
+    }
+  });
+  const tick =
+    registryOption._tag === "Some" ? registryOption.value.serialize(reconcile) : reconcile;
 
   const summaries =
     registryOption._tag === "None"

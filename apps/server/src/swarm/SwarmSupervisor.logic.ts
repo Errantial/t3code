@@ -58,7 +58,7 @@ export function decideSwarmMember(input: {
   const autoRetry = input.autoRetry !== false;
 
   if (ACTIVE_STATUSES.has(status)) {
-    if (input.maxTurns != null && input.maxTurns > 0 && (input.turnsUsed ?? 0) >= input.maxTurns) {
+    if (input.maxTurns != null && input.maxTurns > 0 && (input.turnsUsed ?? 0) > input.maxTurns) {
       return {
         kind: "stop",
         reason: `Used its ${input.maxTurns} turn budget.`,
@@ -80,6 +80,13 @@ export function decideSwarmMember(input: {
     // A stop is a person's decision; only provider failures are retried.
     if (!RETRYABLE_STATUSES.has(status) && status !== "retry_scheduled") {
       return { kind: "sync", status, lastError: "Stopped before completion." };
+    }
+    if (input.maxTurns != null && (input.turnsUsed ?? 0) >= input.maxTurns) {
+      return {
+        kind: "sync",
+        status: "budget_exhausted",
+        lastError: `Used its ${input.maxTurns} turn budget.`,
+      };
     }
     if (input.attempt >= maxAttempts) {
       const lastError = `Retries exhausted after ${input.attempt} attempts.`;

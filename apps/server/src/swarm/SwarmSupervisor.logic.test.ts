@@ -23,10 +23,11 @@ const base = {
 } as const;
 
 describe("decideSwarmMember", () => {
-  it("leaves a running member alone until it reaches its turn budget", () => {
+  it("leaves a running member alone through its last permitted turn", () => {
     expect(decideSwarmMember(base)).toEqual({ kind: "idle" });
     expect(decideSwarmMember({ ...base, maxTurns: 5, turnsUsed: 4 })).toEqual({ kind: "idle" });
-    expect(decideSwarmMember({ ...base, maxTurns: 5, turnsUsed: 5 })).toEqual({
+    expect(decideSwarmMember({ ...base, maxTurns: 5, turnsUsed: 5 })).toEqual({ kind: "idle" });
+    expect(decideSwarmMember({ ...base, maxTurns: 5, turnsUsed: 6 })).toEqual({
       kind: "stop",
       reason: "Used its 5 turn budget.",
     });
@@ -46,6 +47,15 @@ describe("decideSwarmMember", () => {
 
   it("retries when the scheduled time passes and the architect is active", () => {
     const retryAfter = new Date(NOW - 1).toISOString();
+    expect(
+      decideSwarmMember({
+        ...base,
+        status: "retry_scheduled",
+        retryAfter,
+        maxTurns: 2,
+        turnsUsed: 2,
+      }),
+    ).toEqual({ kind: "sync", status: "budget_exhausted", lastError: "Used its 2 turn budget." });
     expect(decideSwarmMember({ ...base, status: "retry_scheduled", retryAfter })).toEqual({
       kind: "retry",
     });

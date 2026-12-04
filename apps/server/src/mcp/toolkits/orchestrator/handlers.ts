@@ -4,7 +4,7 @@ import {
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
-import * as Clock from "effect/Clock";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -19,8 +19,6 @@ import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as SwarmRegistry from "../../../swarm/SwarmRegistry.ts";
 import * as ProcessRunner from "../../../processRunner.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
-
-let swarmRequestCounter = 0;
 
 const handlers = {
   orchestrator_capabilities: McpToolAccess.reads((input) =>
@@ -51,10 +49,41 @@ const handlers = {
         }
         keys.add(member.key);
       }
+      const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
+      const architectThreadId = scope.thread?.threadId;
+      if (architectThreadId === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "target_required",
+          message: "Create a swarm from its architect thread.",
+        });
+      }
       const requestId =
-        input.clientRequestId ?? `swarm:${scope.requestNamespace}:${++swarmRequestCounter}`;
+        input.clientRequestId ??
+        (yield* SecureRandom.SecureRandom.pipe(Effect.flatMap((random) => random.uuidV4())));
+      const requestKey = JSON.stringify([scope.requestNamespace, requestId]);
+      const store = registry._tag === "Some" ? registry.value : undefined;
+      const existing =
+        store === undefined
+          ? undefined
+          : (yield* store.listForThread(architectThreadId)).find(
+              (swarm) => swarm.requestKey === requestKey,
+            );
+      if (existing?.creationResult !== undefined) return existing.creationResult;
+      const record =
+        existing ??
+        (store === undefined
+          ? undefined
+          : yield* store.create({
+              architectThreadId,
+              requestKey,
+              title: input.title,
+              creationInput: input,
+              maxTurns: input.maxTurns ?? null,
+              members: [],
+            }));
+      const creation = record?.creationInput ?? input;
       const outcomes = yield* Effect.forEach(
-        input.members,
+        creation.members,
         (member, index) =>
           service
             .delegateTask(scope, {
@@ -96,47 +125,44 @@ const handlers = {
         const { member, failure } = entry;
         return [{ key: member.key, title: member.title, message: failure.message }];
       });
-      const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
-      const swarmId =
-        registry._tag === "Some"
-          ? (yield* registry.value.create({
-              architectThreadId: scope.thread?.threadId ?? "",
-              title: input.title,
-              maxTurns: input.maxTurns ?? null,
-              members: outcomes.map((entry) => ({
-                key: entry.member.key,
-                title: entry.member.title,
-                task: entry.member.task,
-                taskId: entry.outcome === "launched" ? entry.value.taskId : null,
-                childThreadId: entry.outcome === "launched" ? entry.value.childThreadId : null,
-                status: entry.outcome === "launched" ? entry.value.status : "failed",
-                providerInstanceId:
-                  entry.outcome === "launched"
-                    ? entry.value.providerInstanceId
-                    : (entry.member.target?.providerInstanceId ?? ""),
-                model:
-                  entry.outcome === "launched"
-                    ? entry.value.model
-                    : (entry.member.target?.model ?? null),
-                ...(entry.member.isolation === undefined
-                  ? {}
-                  : { isolation: entry.member.isolation }),
-                ...(entry.member.target === undefined ? {} : { target: entry.member.target }),
-                attempt: entry.outcome === "launched" ? 0 : 1,
-                maxAttempts: 3,
-                retryAfter: null,
-                autoRetry: true,
-                ...(entry.outcome === "failed" ? { lastError: entry.failure.message } : {}),
-              })),
-            })).id
-          : undefined;
-      return {
-        title: input.title,
-        ...(swarmId === undefined ? {} : { swarmId }),
+      const result = {
+        title: creation.title,
+        ...(record === undefined ? {} : { swarmId: record.id }),
         launched,
         failed,
       } satisfies OrchestratorMcpCreateSwarmResult;
-    }),
+      if (store !== undefined && record !== undefined) {
+        const { creationInput: _creationInput, ...completed } = record;
+        yield* store.replace({
+          ...completed,
+          creationResult: result,
+          members: outcomes.map((entry) => ({
+            key: entry.member.key,
+            title: entry.member.title,
+            task: entry.member.task,
+            taskId: entry.outcome === "launched" ? entry.value.taskId : null,
+            childThreadId: entry.outcome === "launched" ? entry.value.childThreadId : null,
+            status: entry.outcome === "launched" ? entry.value.status : "failed",
+            providerInstanceId:
+              entry.outcome === "launched"
+                ? entry.value.providerInstanceId
+                : (entry.member.target?.providerInstanceId ?? ""),
+            model:
+              entry.outcome === "launched"
+                ? entry.value.model
+                : (entry.member.target?.model ?? null),
+            ...(entry.member.isolation === undefined ? {} : { isolation: entry.member.isolation }),
+            ...(entry.member.target === undefined ? {} : { target: entry.member.target }),
+            attempt: entry.outcome === "launched" ? 0 : 1,
+            maxAttempts: 3,
+            retryAfter: null,
+            autoRetry: true,
+            ...(entry.outcome === "failed" ? { lastError: entry.failure.message } : {}),
+          })),
+        });
+      }
+      return result;
+    }).pipe(SwarmRegistry.serializeIfAvailable),
   ),
   swarm_retry: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
@@ -184,6 +210,15 @@ const handlers = {
           status === "idle"
         )
           continue;
+        const turnsUsed =
+          swarm.maxTurns === null
+            ? (member.priorTurns ?? 0)
+            : yield* SwarmRegistry.memberTurnsUsed(threads, member).pipe(
+                Effect.orElseSucceed(() => undefined),
+              );
+        if (turnsUsed === undefined || (swarm.maxTurns !== null && turnsUsed >= swarm.maxTurns)) {
+          continue;
+        }
         const result = yield* service
           .delegateTask(scope, {
             task: member.task,
@@ -199,13 +234,15 @@ const handlers = {
                       : { providerInstanceId: member.providerInstanceId as never }),
                     ...(member.model === null ? {} : { model: member.model }),
                   },
-            clientRequestId: `swarm-retry:${swarm.id}:${member.key}:${yield* Clock.currentTimeMillis}`,
+            clientRequestId: `swarm-retry:${swarm.id}:${member.key}:${member.replacementCount ?? 0}`,
           })
           .pipe(Effect.orElseSucceed(() => undefined));
         if (result === undefined) continue;
         yield* registry.value.replaceMember(swarm.id, member.key, {
           ...member,
           attempt: 0,
+          priorTurns: turnsUsed,
+          replacementCount: (member.replacementCount ?? 0) + 1,
           autoRetry: true,
           retryAfter: null,
           lastError: null,
@@ -218,7 +255,7 @@ const handlers = {
         retried.push(member.key);
       }
       return { swarmId: swarm.id, retried };
-    }),
+    }).pipe(SwarmRegistry.serializeIfAvailable),
   ),
   swarm_verify: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
@@ -373,6 +410,8 @@ const handlers = {
             providerInstanceId: member.providerInstanceId,
             model: member.model,
             attempt: 0,
+            priorTurns: turnsUsed,
+            replacementCount: (member.replacementCount ?? 0) + 1,
             maxAttempts: 3,
             retryAfter: null,
             lastError: null,
@@ -389,6 +428,12 @@ const handlers = {
         return yield* new OrchestratorMcpFailure({
           code: "target_required",
           message: "Pass threadId: this client is not running inside a T3 thread.",
+        });
+      }
+      if (caller?.id !== threadId) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Only the swarm's architect thread can stop its members.",
         });
       }
       const { subagents } = yield* threads
@@ -436,7 +481,7 @@ const handlers = {
         }
       }
       return { threadId, cancelled };
-    }),
+    }).pipe(SwarmRegistry.serializeIfAvailable),
   ),
   task_status: McpToolAccess.actsAsCaller(({ taskId }) =>
     Effect.gen(function* () {

@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -11,6 +13,9 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../../../config.ts";
+import * as Sqlite from "../../../persistence/Sqlite.ts";
+import * as SwarmRegistry from "../../../swarm/SwarmRegistry.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -51,6 +56,11 @@ it.effect("launches each swarm member as an async delegated child", () =>
   Effect.gen(function* () {
     const calls = yield* Ref.make<ReadonlyArray<OrchestratorMcpDelegateTaskInput>>([]);
     const dependencies = Layer.mergeAll(
+      SwarmRegistry.layer.pipe(
+        Layer.provide(Sqlite.layerMemory),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "swarm-" })),
+        Layer.provide(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
+      ),
       Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: (id) => Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),
@@ -69,20 +79,24 @@ it.effect("launches each swarm member as an async delegated child", () =>
         ),
       ),
     );
-    const results = yield* toolkit
-      .handle("create_swarm", {
-        title: "Release hardening",
-        members: [
-          {
-            key: "research",
-            title: "Researcher",
-            task: "Find the risky areas.",
-            target: { providerInstanceId: instanceId, model: "gpt-5" },
-          },
-          { key: "reviewer", title: "Reviewer", task: "Name the failure modes." },
-        ],
-      })
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    const input = {
+      title: "Release hardening",
+      clientRequestId: "release-hardening",
+      members: [
+        {
+          key: "research",
+          title: "Researcher",
+          task: "Find the risky areas.",
+          target: { providerInstanceId: instanceId, model: "gpt-5" },
+        },
+        { key: "reviewer", title: "Reviewer", task: "Name the failure modes." },
+      ],
+    };
+    const create = toolkit.handle("create_swarm", input).pipe(Stream.unwrap, Stream.runCollect);
+    const [results, replay] = yield* Effect.all([create, create], { concurrency: 2 }).pipe(
+      Effect.provide(dependencies),
+    );
+    assert.deepEqual([...replay].at(-1)?.result, [...results].at(-1)?.result);
     const result = [...results].at(-1)?.result as
       | {
           readonly launched?: ReadonlyArray<{ readonly key: string }>;
