@@ -121,6 +121,7 @@ export function InstructionsPanel(props: { environmentId: EnvironmentId | null }
   // The server owns the instruction library; this panel has no atom for it yet.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- initial snapshot load from the server-owned instruction library
   useEffect(() => {
+    if (!editable) return;
     let cancelled = false;
     void readInstructions().then(
       (next) => {
@@ -136,7 +137,7 @@ export function InstructionsPanel(props: { environmentId: EnvironmentId | null }
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [editable]);
 
   const selectedSync =
     draft.id === undefined ? undefined : snapshot?.syncs.find((sync) => sync.fileId === draft.id);
@@ -293,7 +294,7 @@ export function InstructionsPanel(props: { environmentId: EnvironmentId | null }
     return (
       <SettingsSection id="instruction-files" title={gt`Instruction files`}>
         <p className="text-xs text-muted-foreground">
-          {gt`Instruction files are managed on the primary machine. Open its settings to edit them.`}
+          {gt`The instruction library is available when you open T3 Code directly from its primary server. Hosted web and linked-environment connections do not have access to the library.`}
         </p>
       </SettingsSection>
     );

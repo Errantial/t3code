@@ -10,9 +10,25 @@ it.effect("stores a per-environment profile and filters unknown file ids", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-instructions-" });
-    const store = new InstructionStore(root, root);
-    const shared = store.putFile({ scope: "project", title: "Shared", content: "s" });
-    const env = store.putFile({ scope: "project", title: "Env", content: "e" });
+    const path = yield* Path.Path;
+    const store = new InstructionStore(root, root, "environment-1");
+    const shared = store.putFile({
+      scope: "project",
+      projectId: "project-1",
+      title: "Shared",
+      content: "shared",
+    });
+    const env = store.putFile({
+      scope: "project",
+      projectId: "project-1",
+      title: "Env",
+      content: "environment",
+    });
+    const target = path.join(root, "AGENTS.md");
+    const targets = [{ provider: "custom", scope: "project", path: target }] as const;
+    store.setSync({ fileId: shared.id, targets });
+    store.setSync({ fileId: env.id, targets });
+    assert.include(yield* fileSystem.readFileString(target), "shared");
 
     const profile = store.setProfile({
       projectId: "project-1",
@@ -20,6 +36,7 @@ it.effect("stores a per-environment profile and filters unknown file ids", () =>
       shared: [shared.id, "missing"],
       environments: { "environment-1": [env.id, "missing"] },
     });
+    assert.include(yield* fileSystem.readFileString(target), "environment");
     assert.deepEqual(profile.shared, [shared.id]);
     assert.deepEqual(profile.environments["environment-1"], [env.id]);
     assert.equal(store.profile("project-1").mode, "per-environment");
@@ -103,5 +120,75 @@ it.effect("changing sync targets removes generated files at dropped targets", ()
 
     assert.isFalse(yield* fileSystem.exists(first));
     assert.isTrue(yield* fileSystem.exists(second));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("restores generated targets when committing the instruction index fails", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-instructions-" });
+    const store = new InstructionStore(root, root);
+    const original = path.join(root, "AGENTS.md");
+    const replacement = path.join(root, "CLAUDE.md");
+    const indexPath = path.join(root, "index.json");
+    const savedIndex = path.join(root, "index.saved");
+    const file = store.putFile({ scope: "global", title: "Rules", content: "rules" });
+    const sync = store.setSync({
+      fileId: file.id,
+      targets: [{ provider: "custom", scope: "global", path: original }],
+    });
+    const contents = yield* fileSystem.readFileString(original);
+    yield* fileSystem.rename(indexPath, savedIndex);
+    yield* fileSystem.makeDirectory(indexPath);
+
+    assert.throws(() =>
+      store.setSync({
+        id: sync.id,
+        fileId: file.id,
+        targets: [{ provider: "custom", scope: "global", path: replacement }],
+      }),
+    );
+
+    yield* fileSystem.remove(indexPath);
+    yield* fileSystem.rename(savedIndex, indexPath);
+    assert.equal(yield* fileSystem.readFileString(original), contents);
+    assert.isFalse(yield* fileSystem.exists(replacement));
+    assert.deepEqual(store.snapshot().syncs, [sync]);
+    assert.isFalse(store.snapshot().targets[file.id]?.[0]?.drift);
+    assert.deepEqual(new InstructionStore(root, root).snapshot().syncs, [sync]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("rolls back an interrupted sync when a new store opens", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-instructions-" });
+    const store = new InstructionStore(root, root);
+    const target = path.join(root, "AGENTS.md");
+    const file = store.putFile({ scope: "global", title: "Rules", content: "rules" });
+    store.setSync({
+      fileId: file.id,
+      targets: [{ provider: "custom", scope: "global", path: target }],
+    });
+    const before = yield* fileSystem.readFileString(target);
+    const after = "interrupted sync";
+    const mode = 0o666 & ~process.umask();
+    const contents = (text: string) => ({ bytes: Buffer.from(text).toString("base64"), mode });
+    const journal = path.join(root, "sync-journal.json");
+    yield* fileSystem.writeFileString(
+      journal,
+      JSON.stringify({
+        id: "interrupted",
+        changes: [{ path: target, before: contents(before), after: contents(after) }],
+      }),
+    );
+    yield* fileSystem.writeFileString(target, after);
+
+    const reopened = new InstructionStore(root, root);
+    assert.isFalse(reopened.snapshot().targets[file.id]?.[0]?.drift);
+    assert.equal(yield* fileSystem.readFileString(target), before);
+    assert.isFalse(yield* fileSystem.exists(journal));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
