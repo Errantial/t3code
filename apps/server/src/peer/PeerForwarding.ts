@@ -2,6 +2,7 @@ import {
   type EnvironmentId,
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
+  Project,
   type OrchestratorMcpEnvironmentLinksResult,
   type ProjectId,
   OrchestratorMcpThreadInterruptInput,
@@ -31,8 +32,14 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
+import { matchesRepositoryPlacement } from "./RemoteProjectResolver.ts";
 
 // Match local waits: return before MCP client timeouts and T3 Connect's ~100 s idle drop.
+const ProjectPage = Schema.Struct({
+  projects: Schema.Array(Project),
+  nextCursor: Schema.NullOr(Schema.Number),
+});
+
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
 const MAX_WAIT_TIMEOUT_MS = 45_000;
 
@@ -177,6 +184,7 @@ const make = Effect.gen(function* () {
   const placeLaunch = Effect.fn("PeerForwarding.placeLaunch")(function* (
     scope: Scope,
     params: unknown,
+    environmentId: EnvironmentId,
   ) {
     // A caller without orchestration access is refused by the normal path;
     // do not touch project services before that check.
@@ -223,8 +231,37 @@ const make = Effect.gen(function* () {
         message: "This project has no repository identity to match on the target. Pass projectId.",
       });
     }
-    const { projectId: _projectId, ...rest } = input;
-    return { ...rest, repositoryKey: key };
+    const workspaceRoot = looked.success.value.environmentRoots?.[environmentId];
+    if (workspaceRoot === undefined) return { ...input, repositoryKey: key };
+
+    const { limits } = yield* forwardingCaller(scope);
+    const matches = new Map<ProjectId, Project>();
+    let cursor: number | null = 0;
+    while (cursor !== null) {
+      const page: {
+        readonly projects: ReadonlyArray<Project>;
+        readonly nextCursor: number | null;
+      } = yield* peers.call({
+        environmentId,
+        tool: "t3_project_list",
+        arguments: { cursor, limit: 100 },
+        limits,
+        success: ProjectPage,
+      });
+      for (const project of page.projects) {
+        if (matchesRepositoryPlacement(project, key, workspaceRoot))
+          matches.set(project.id, project);
+      }
+      cursor = page.nextCursor;
+    }
+    if (matches.size === 1) return { ...input, projectId: matches.keys().next().value };
+    return yield* new OrchestratorMcpFailure({
+      code:
+        matches.size === 0
+          ? "project_not_found_in_environment"
+          : "project_ambiguous_in_environment",
+      message: `Expected one project for ${key} at ${workspaceRoot} in ${environmentId}. Check the configured environment root or pass projectId explicitly.`,
+    });
   });
 
   /** Tool and contract schemas are plain data: they encode and decode without services. */
@@ -336,7 +373,9 @@ const make = Effect.gen(function* () {
       requireEnabled,
       Effect.gen(function* () {
         const placed =
-          tool.name === "t3_thread_launch" ? yield* placeLaunch(scope, params) : params;
+          tool.name === "t3_thread_launch"
+            ? yield* placeLaunch(scope, params, environmentId)
+            : params;
         const placedRepositoryKey =
           typeof (placed as { readonly repositoryKey?: unknown }).repositoryKey === "string"
             ? (placed as { readonly repositoryKey: string }).repositoryKey

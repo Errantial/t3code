@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off -- choose path rules for the target operating system.
+import * as NodePath from "node:path";
 import type { Project } from "@t3tools/contracts";
 
 /**
@@ -15,10 +17,23 @@ export const matchRepositoryKey = (
   repositoryKey: string,
 ): RepositoryMatch => {
   const matches = projects.filter(
-    (project) =>
-      project.deletedAt === null && project.repositoryIdentity?.canonicalKey === repositoryKey,
+    (project) => project.deletedAt === null && matchesRepositoryPlacement(project, repositoryKey),
   );
   if (matches.length === 1) return { kind: "one", project: matches[0]! };
   if (matches.length === 0) return { kind: "none" };
   return { kind: "many", candidates: matches };
 };
+
+const normalizeTargetRoot = (root: string) =>
+  /^[A-Za-z]:[\\/]|^\\\\/.test(root)
+    ? NodePath.win32.resolve(root).replace(/^[A-Z]:/, (drive) => drive.toLowerCase())
+    : NodePath.posix.resolve(root);
+
+export const matchesRepositoryPlacement = (
+  project: Pick<Project, "repositoryIdentity" | "workspaceRoot">,
+  repositoryKey: string,
+  workspaceRoot?: string,
+): boolean =>
+  project.repositoryIdentity?.canonicalKey === repositoryKey &&
+  (workspaceRoot === undefined ||
+    normalizeTargetRoot(project.workspaceRoot) === normalizeTargetRoot(workspaceRoot));
