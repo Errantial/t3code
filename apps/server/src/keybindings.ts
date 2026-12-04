@@ -116,6 +116,17 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
       when: "composerFocus && draftThreadRoute",
     },
   },
+  // Existing configs persisted thread.next/previous before these defaults existed.
+  {
+    id: "thread.next:ctrl+tab",
+    alongside: { key: "mod+shift+]", command: "thread.next" },
+    rule: { key: "ctrl+tab", command: "thread.next" },
+  },
+  {
+    id: "thread.previous:ctrl+shift+tab",
+    alongside: { key: "mod+shift+[", command: "thread.previous" },
+    rule: { key: "ctrl+shift+tab", command: "thread.previous" },
+  },
 ];
 
 function keybindingShortcutContext(rule: KeybindingRule): string | null {

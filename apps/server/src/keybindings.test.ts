@@ -320,6 +320,34 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("adds Ctrl+Tab traversal defaults to an existing thread shortcut config", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const keybindings = yield* Keybindings.Keybindings;
+      const existing = [
+        { key: "mod+shift+[", command: "thread.previous" },
+        { key: "mod+shift+]", command: "thread.next" },
+      ] as const;
+      const traversalRules = Effect.map(readKeybindingsConfig(keybindingsConfigPath), (rules) =>
+        rules.filter(
+          (entry) => entry.command === "thread.previous" || entry.command === "thread.next",
+        ),
+      );
+      yield* writeKeybindingsConfig(keybindingsConfigPath, existing);
+
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.deepStrictEqual(yield* traversalRules, [
+        { key: "ctrl+tab", command: "thread.next" },
+        { key: "ctrl+shift+tab", command: "thread.previous" },
+        ...existing,
+      ]);
+
+      yield* writeKeybindingsConfig(keybindingsConfigPath, existing);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.deepStrictEqual(yield* traversalRules, existing);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("leaves a customized command without the late default", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;

@@ -43,6 +43,8 @@ vi.mock(import("~/state/server"), async (original) => {
     { key: "mod+1", command: "thread.jump.1", when: "!previewFocus" },
     { key: "ctrl+e", command: "thread.next", when: "!terminalFocus" },
     { key: "ctrl+q", command: "thread.previous", when: "!terminalFocus" },
+    { key: "ctrl+tab", command: "thread.next" },
+    { key: "ctrl+shift+tab", command: "thread.previous" },
   ]);
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
@@ -93,6 +95,48 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
   input.focus();
   await userEvent.keyboard("{Meta>}1{/Meta}");
   expect(router.history.location.pathname).toBe(path(second.id));
+});
+
+it("moves through visible sidebar rows and wraps with Ctrl+Tab while the composer is focused", async () => {
+  const first = threadWithHistory("thread-a", 1);
+  const second = threadWithHistory("thread-b", 1);
+  const third = threadWithHistory("thread-c", 1);
+  using _environment = installFakeEnvironment([first, second, third]);
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1400, 900);
+  const path = (id: string) => `/${ENVIRONMENT_ID}/${id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [path(first.id)] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    router: false,
+  });
+  const composer = page.getByTestId("composer-editor");
+  await userEvent.click(composer);
+
+  const prevented: boolean[] = [];
+  const onKeyDown = (event: KeyboardEvent) => {
+    // The app may register its listener after this one, so read the final state after dispatch.
+    if (event.key === "Tab") setTimeout(() => prevented.push(event.defaultPrevented), 0);
+  };
+  window.addEventListener("keydown", onKeyDown, true);
+  using _listener = {
+    [Symbol.dispose]: () => window.removeEventListener("keydown", onKeyDown, true),
+  };
+
+  await userEvent.keyboard("{Control>}{Tab}{/Control}");
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(path(second.id)));
+  await userEvent.keyboard("{Control>}{Tab}{/Control}");
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(path(third.id)));
+  await userEvent.keyboard("{Control>}{Tab}{/Control}");
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(path(first.id)));
+  await userEvent.keyboard("{Control>}{Shift>}{Tab}{/Shift}{/Control}");
+  await vi.waitFor(() => expect(router.history.location.pathname).toBe(path(third.id)));
+
+  await vi.waitFor(() => expect(prevented).toEqual([true, true, true, true]));
 });
 
 it("leaves thread shortcuts and their hints to the preview when their rules exclude it", async () => {

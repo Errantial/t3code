@@ -286,7 +286,7 @@ describe("thread traversal shortcuts", () => {
     }
   });
 
-  it("labels the traversal shortcuts in the keybindings settings", () => {
+  it("formats the Ctrl+Tab labels the keybindings settings display", () => {
     assert.equal(
       shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "thread.next", "Linux x86_64"),
       "Ctrl+Tab",
