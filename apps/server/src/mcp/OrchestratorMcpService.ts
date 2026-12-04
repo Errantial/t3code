@@ -1686,6 +1686,8 @@ const make = Effect.gen(function* () {
     requestedThreadId: ThreadId,
     runLimit: number,
   ) {
+    // Read the caller first: a caller that lost access must not touch the target thread.
+    const { parent } = yield* loadCaller(scope, []);
     const threadId = yield* resolveThreadShell(threadManagement, requestedThreadId).pipe(
       Effect.map((resolution) => resolution.shell.id),
       Effect.catchTags({
@@ -1700,7 +1702,6 @@ const make = Effect.gen(function* () {
             : Effect.fail(error),
       }),
     );
-    const { parent } = yield* loadCaller(scope, []);
     const shell = yield* threadManagement
       .getThreadShell(threadId)
       .pipe(Effect.mapError(threadManagementFailure));

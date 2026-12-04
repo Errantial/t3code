@@ -24,19 +24,26 @@ export function StatusEstimateBar({
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
-  const [expiredKey, setExpiredKey] = useState<string | null>(null);
+  const [fadingKey, setFadingKey] = useState<string | null>(null);
+  const [removedKey, setRemovedKey] = useState<string | null>(null);
   const done = state.phase === "done";
   const key = `${state.runId ?? ""}:${DateTime.toEpochMillis(state.updatedAt)}`;
+  const fading = done && fadingKey === key;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- schedules the done-state fade with the wall clock and clears the timer on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- schedules the done-state fade with the wall clock and clears the timers on unmount
   useEffect(() => {
     if (state.expiresAt === null) return;
-    const delay = DateTime.toEpochMillis(state.expiresAt) - Date.now();
-    const timer = setTimeout(() => setExpiredKey(key), Math.max(0, delay));
-    return () => clearTimeout(timer);
+    const delay = Math.max(0, DateTime.toEpochMillis(state.expiresAt) - Date.now());
+    // Fade during the last second, then unmount when the server's done window ends.
+    const fadeTimer = setTimeout(() => setFadingKey(key), Math.max(0, delay - 1_000));
+    const removeTimer = setTimeout(() => setRemovedKey(key), delay);
+    return () => {
+      clearTimeout(fadeTimer);
+      clearTimeout(removeTimer);
+    };
   }, [key, state.expiresAt]);
 
-  if (done && expiredKey === key) return null;
+  if (done && removedKey === key) return null;
   const details = state.details?.trim();
   const showDetails = settings.showDetails && details !== undefined && details.length > 0;
 
@@ -45,8 +52,8 @@ export function StatusEstimateBar({
       data-testid="status-estimate-bar"
       data-phase={state.phase}
       className={cn(
-        "rounded-lg border border-border/60 bg-muted/35 px-3 py-1.5 text-xs text-muted-foreground transition-opacity duration-500",
-        done ? "opacity-70" : null,
+        "rounded-lg border border-border/60 bg-muted/35 px-3 py-1.5 text-xs text-muted-foreground transition-opacity duration-1000",
+        fading ? "opacity-0" : done ? "opacity-70" : null,
       )}
     >
       <div className="flex min-w-0 items-center gap-2">

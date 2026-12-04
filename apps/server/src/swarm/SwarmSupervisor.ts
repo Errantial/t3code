@@ -48,7 +48,7 @@ const make = Effect.gen(function* () {
   const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
   const environmentId =
     environment._tag === "Some"
-      ? (yield* environment.value.getDescriptor).environmentId
+      ? yield* environment.value.getEnvironmentId
       : EnvironmentId.make("local");
   const lock = Semaphore.makeUnsafe(1);
 
