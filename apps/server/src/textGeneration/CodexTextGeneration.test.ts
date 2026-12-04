@@ -817,6 +817,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
           generatePrContent: () => Effect.die("unused"),
           generateBranchName: () => Effect.die("unused"),
           generateReviewGuide: () => Effect.die("unused"),
+          generateStatusEstimate: () => Effect.die("unused"),
           generateTranscriptionPostProcessing: () => Effect.die("unused"),
           generateThreadTitle: (input) =>
             Effect.sync(() => {
@@ -934,6 +935,7 @@ it.effect(
               calls.push(input.modelSelection);
               return {} as TextGeneration.ReviewGuideGenerationResult;
             }),
+          generateStatusEstimate: () => Effect.succeed({ percent: 50, status: "Working" }),
         }),
       } satisfies ProviderInstance;
       const serviceWith = (instances: ReadonlyArray<ProviderInstance>) =>

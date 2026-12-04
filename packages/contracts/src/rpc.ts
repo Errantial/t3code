@@ -2439,6 +2439,16 @@ const WsOrchestrationV2SubscribePromptSuggestionRpc = Rpc.make(
   },
 );
 
+const WsOrchestrationV2SubscribeStatusEstimateRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.subscribeStatusEstimate,
+  {
+    payload: OrchestrationV2RpcSchemas.subscribeStatusEstimate.input,
+    success: OrchestrationV2RpcSchemas.subscribeStatusEstimate.output,
+    error: EnvironmentAuthorizationError,
+    stream: true,
+  },
+);
+
 const WsSubscribeTerminalMetadataRpc = Rpc.make(WS_METHODS.subscribeTerminalMetadata, {
   payload: Schema.Struct({}),
   success: TerminalMetadataStreamEvent,
@@ -2904,4 +2914,5 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
+  WsOrchestrationV2SubscribeStatusEstimateRpc,
 ).middleware(RpcScopeAuthorization);

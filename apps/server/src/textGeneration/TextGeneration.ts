@@ -47,6 +47,7 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
+  | "generateStatusEstimate"
   | "generateTranscriptionPostProcessing";
 
 const resolveInstance = (
@@ -215,6 +216,14 @@ export const make = Effect.gen(function* () {
         null,
         (service, modelSelection) =>
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
+      );
+    }),
+    generateStatusEstimate: Effect.fn("TextGeneration.generateStatusEstimate")(function (input) {
+      return generate(
+        "generateStatusEstimate",
+        input.modelSelection,
+        input.projectId,
+        (service, modelSelection) => service.generateStatusEstimate({ ...input, modelSelection }),
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {

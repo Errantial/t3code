@@ -26,3 +26,50 @@ it.effect("fails a thread title reply that is only the schema key", () =>
     assert.strictEqual(outcome.operation, "generateThreadTitle");
   }),
 );
+
+it.effect("decodes a valid status estimate and rounds the percentage", () =>
+  Effect.gen(function* () {
+    const textGeneration = fromRunner("Stub", (request) =>
+      decodeJsonReply(
+        request,
+        "Stub",
+        '{"percent":42.6,"status":"Running the test suite","details":"Checking unit tests."}',
+      ),
+    );
+
+    const result = yield* textGeneration.generateStatusEstimate({
+      cwd: process.cwd(),
+      summary: "User: fix tests\nRecent activity: ran pnpm test",
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("pi"),
+        model: "anthropic/claude-haiku-4-5",
+      },
+    });
+
+    assert.strictEqual(result.percent, 43);
+    assert.strictEqual(result.status, "Running the test suite");
+    assert.strictEqual(result.details, "Checking unit tests.");
+  }),
+);
+
+it.effect("rejects a status estimate outside the percentage range", () =>
+  Effect.gen(function* () {
+    const textGeneration = fromRunner("Stub", (request) =>
+      decodeJsonReply(request, "Stub", '{"percent":130,"status":"Almost done"}'),
+    );
+
+    const outcome = yield* textGeneration
+      .generateStatusEstimate({
+        cwd: process.cwd(),
+        summary: "User: fix tests",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("pi"),
+          model: "anthropic/claude-haiku-4-5",
+        },
+      })
+      .pipe(Effect.match({ onFailure: (error) => error, onSuccess: (result) => result }));
+
+    assert.instanceOf(outcome, TextGenerationError);
+    assert.strictEqual(outcome.operation, "generateStatusEstimate");
+  }),
+);

@@ -325,9 +325,9 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
       const keybindings = yield* Keybindings.Keybindings;
       const existing = [
-        { key: "mod+shift+[", command: "thread.previous" },
-        { key: "mod+shift+]", command: "thread.next" },
-      ] as const;
+        { key: "mod+shift+[", command: "thread.previous" as const },
+        { key: "mod+shift+]", command: "thread.next" as const },
+      ];
       const traversalRules = Effect.map(readKeybindingsConfig(keybindingsConfigPath), (rules) =>
         rules.filter(
           (entry) => entry.command === "thread.previous" || entry.command === "thread.next",

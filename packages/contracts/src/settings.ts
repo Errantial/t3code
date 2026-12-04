@@ -26,6 +26,11 @@ import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
+import {
+  STATUS_ESTIMATE_DEFAULT_INTERVAL_SECONDS,
+  STATUS_ESTIMATE_MAX_INTERVAL_SECONDS,
+  STATUS_ESTIMATE_MIN_INTERVAL_SECONDS,
+} from "./statusEstimate.ts";
 import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
@@ -1624,6 +1629,22 @@ export const ServerSettings = Schema.Struct({
     ),
   ),
   threadTitleInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** A model-driven completion estimate shown above the composer while a turn runs. */
+  statusEstimateEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Null follows textGenerationModelSelection. */
+  statusEstimateModelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  statusEstimateIntervalSeconds: Schema.Number.check(
+    Schema.isBetween({
+      minimum: STATUS_ESTIMATE_MIN_INTERVAL_SECONDS,
+      maximum: STATUS_ESTIMATE_MAX_INTERVAL_SECONDS,
+    }),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(STATUS_ESTIMATE_DEFAULT_INTERVAL_SECONDS))),
+  statusEstimateShowPercent: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  statusEstimateShowStatus: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  statusEstimateShowDetails: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  statusEstimatePrompt: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   branchNamingMode: BranchNamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("static" as const)),
   ),
@@ -2031,6 +2052,20 @@ export const ServerSettingsPatch = Schema.Struct({
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
   threadTitleInstructions: Schema.optionalKey(TrimmedString),
+  statusEstimateEnabled: Schema.optionalKey(Schema.Boolean),
+  statusEstimateModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  statusEstimateIntervalSeconds: Schema.optionalKey(
+    Schema.Number.check(
+      Schema.isBetween({
+        minimum: STATUS_ESTIMATE_MIN_INTERVAL_SECONDS,
+        maximum: STATUS_ESTIMATE_MAX_INTERVAL_SECONDS,
+      }),
+    ),
+  ),
+  statusEstimateShowPercent: Schema.optionalKey(Schema.Boolean),
+  statusEstimateShowStatus: Schema.optionalKey(Schema.Boolean),
+  statusEstimateShowDetails: Schema.optionalKey(Schema.Boolean),
+  statusEstimatePrompt: Schema.optionalKey(TrimmedString),
   branchNamingMode: Schema.optionalKey(BranchNamingMode),
   branchNamePrefix: Schema.optionalKey(TrimmedString),
   branchNameInstructions: Schema.optionalKey(TrimmedString),

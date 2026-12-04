@@ -569,3 +569,30 @@ describe("server model preferences", () => {
     expect(decodeServerSettingsPatch(input)).toEqual(input);
   });
 });
+
+describe("status estimate settings", () => {
+  it("defaults to enabled, text-generation model and a 15 second interval", () => {
+    expect(DEFAULT_SERVER_SETTINGS.statusEstimateEnabled).toBe(true);
+    expect(DEFAULT_SERVER_SETTINGS.statusEstimateModelSelection).toBeNull();
+    expect(DEFAULT_SERVER_SETTINGS.statusEstimateIntervalSeconds).toBe(15);
+    expect(DEFAULT_SERVER_SETTINGS.statusEstimateShowPercent).toBe(true);
+    expect(DEFAULT_SERVER_SETTINGS.statusEstimateShowStatus).toBe(true);
+    expect(DEFAULT_SERVER_SETTINGS.statusEstimateShowDetails).toBe(true);
+    expect(DEFAULT_SERVER_SETTINGS.statusEstimatePrompt).toBe("");
+  });
+
+  it("decodes older settings with the defaults", () => {
+    const decoded = decodeServerSettings({});
+    expect(decoded.statusEstimateEnabled).toBe(true);
+    expect(decoded.statusEstimateIntervalSeconds).toBe(15);
+  });
+
+  it("accepts a patch inside the interval bounds and rejects one outside", () => {
+    const interval = (statusEstimateIntervalSeconds: number) =>
+      decodeServerSettingsPatch({ statusEstimateIntervalSeconds });
+    expect(() => interval(5)).not.toThrow();
+    expect(() => interval(300)).not.toThrow();
+    expect(() => interval(4)).toThrow();
+    expect(() => interval(301)).toThrow();
+  });
+});

@@ -1,7 +1,11 @@
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { limitTitleMessage } from "./threadTitleContext.ts";
-import type { BranchNamingOptions, ChatAttachment } from "@t3tools/contracts";
+import {
+  StatusEstimateOutput,
+  type BranchNamingOptions,
+  type ChatAttachment,
+} from "@t3tools/contracts";
 
 import { limitSection } from "./textGenerationUtils.ts";
 import type { ReviewGuideStackLayer } from "./textGeneration.ts";
@@ -542,4 +546,34 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
   });
 
   return { prompt, outputSchema };
+}
+
+export interface StatusEstimatePromptInput {
+  summary: string;
+  instructions?: string | undefined;
+}
+
+export function buildStatusEstimatePrompt(input: StatusEstimatePromptInput) {
+  const prompt = [
+    "You estimate progress for a coding agent's current turn. You cannot see the repository; use only the summary.",
+    'Return strict JSON with exactly these keys: {"percent": <number from 0 to 100>, "status": "<short present-tense line, at most 120 characters>", "details": "<optional, at most 300 characters>"}',
+    "",
+    "Rules:",
+    "- percent is a rough completion estimate, not measured progress. Start low and rise as work advances.",
+    "- Exploratory reading, search and planning is usually 5-30%.",
+    "- Editing and implementing is usually 30-80%.",
+    "- Running tests, fixing failures and verifying is usually 80-95%.",
+    "- Only use 100 when the turn is actually ending; estimates above 95 should be rare.",
+    "- Never claim something happened that the summary does not show.",
+    "- status says what the agent is doing now or next, in one short sentence.",
+    "- details is optional; add one or two sentences only when useful.",
+    ...(input.instructions?.trim()
+      ? ["", "Additional instructions:", limitSection(input.instructions.trim(), 2_000)]
+      : []),
+    "",
+    "Current turn summary:",
+    limitSection(input.summary, 8_000),
+  ].join("\n");
+
+  return { prompt, outputSchema: StatusEstimateOutput };
 }

@@ -81,3 +81,4 @@ export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 export * from "./fleetUpdate.ts";
 export * from "./swarm.ts";
+export * from "./statusEstimate.ts";

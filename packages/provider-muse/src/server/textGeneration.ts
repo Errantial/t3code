@@ -32,6 +32,7 @@ import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
+  buildStatusEstimatePrompt,
   buildThreadTitlePrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import {
@@ -394,12 +395,31 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
+  const generateStatusEstimate: ProviderTextGeneration["generateStatusEstimate"] = Effect.fn(
+    "MuseTextGeneration.generateStatusEstimate",
+  )(function* (input) {
+    const generated = yield* runMuseJson({
+      operation: "generateStatusEstimate",
+      ...buildStatusEstimatePrompt({
+        summary: input.summary,
+        instructions: input.instructions,
+      }),
+      modelSelection: input.modelSelection,
+    });
+    const details = generated.details?.trim();
+    return {
+      percent: Math.round(generated.percent),
+      status: generated.status.trim(),
+      ...(details ? { details } : {}),
+    };
+  });
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
     generateReviewGuide,
+    generateStatusEstimate,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 });

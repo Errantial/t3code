@@ -11,6 +11,7 @@ import {
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
+  buildStatusEstimatePrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
 import {
@@ -201,12 +202,33 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     });
   });
 
+  const generateStatusEstimate: ProviderTextGeneration["generateStatusEstimate"] = Effect.fn(
+    `${name}.generateStatusEstimate`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "generateStatusEstimate",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildStatusEstimatePrompt({
+        summary: input.summary,
+        instructions: input.instructions,
+      }),
+    });
+    const details = generated.details?.trim();
+    return {
+      percent: Math.round(generated.percent),
+      status: generated.status.trim(),
+      ...(details ? { details } : {}),
+    };
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
     generateReviewGuide,
+    generateStatusEstimate,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 }

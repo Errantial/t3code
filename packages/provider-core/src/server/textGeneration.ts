@@ -86,6 +86,21 @@ export interface ReviewGuideStackLayer {
   readonly state: "open" | "closed" | "merged";
 }
 
+export interface StatusEstimateGenerationInput {
+  cwd: string;
+  /** Compact, server-built summary of the current turn. */
+  summary: string;
+  instructions?: string | undefined;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+}
+
+export interface StatusEstimateGenerationResult {
+  percent: number;
+  status: string;
+  details?: string | undefined;
+}
+
 export interface ReviewGuideGenerationInput {
   /** A scratch checkout of the pull request's head. */
   cwd: string;
@@ -142,4 +157,8 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  readonly generateStatusEstimate: (
+    input: StatusEstimateGenerationInput,
+  ) => Effect.Effect<StatusEstimateGenerationResult, TextGenerationError>;
 }
