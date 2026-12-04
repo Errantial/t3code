@@ -43,12 +43,16 @@ const MAX_MESSAGE_CHARS = 500;
 const MAX_PLAN_STEPS = 12;
 const MAX_RECENT_ITEMS = 14;
 const MAX_ITEM_CHARS = 220;
+const MAX_SUMMARY_CHARS = 10_000;
 /** Estimator calls run at low priority and never fan out across every working thread. */
 const MAX_MODEL_CALLS = 2;
 const MAX_ESTIMATING_THREADS = 8;
 
 const truncate = (value: string, max: number) => {
-  const compact = value.replace(/\s+/g, " ").trim();
+  const compact = value
+    .slice(0, max * 4)
+    .replace(/\s+/g, " ")
+    .trim();
   return compact.length <= max ? compact : `${compact.slice(0, max - 1)}…`;
 };
 
@@ -94,7 +98,13 @@ function itemLine(item: OrchestrationV2TurnItem): string {
     case "file_search":
       return `Searched files (${status}): ${truncate(item.pattern ?? "", 120)}`;
     case "web_search":
-      return `Searched the web (${status}): ${truncate(item.patterns?.join("; ") ?? "", 120)}`;
+      return `Searched the web (${status}): ${truncate(
+        item.patterns
+          ?.slice(0, 4)
+          .map((pattern) => truncate(pattern, 120))
+          .join("; ") ?? "",
+        120,
+      )}`;
     case "todo_list":
       return `Updated the plan (${status}): ${item.steps.filter((step) => step.status === "completed").length}/${item.steps.length} steps done`;
     case "proposed_plan":
@@ -105,7 +115,7 @@ function itemLine(item: OrchestrationV2TurnItem): string {
       // Reasoning can hold sensitive exploratory detail; only its existence matters here.
       return `Reasoning (${status})`;
     case "dynamic_tool":
-      return `Tool ${item.toolName ?? "unknown"} (${status})`;
+      return `Tool ${truncate(item.toolName ?? "unknown", MAX_ITEM_CHARS)} (${status})`;
     case "subagent":
       return `Subagent (${status}): ${truncate(item.prompt, MAX_ITEM_CHARS)}`;
     case "error":
@@ -135,8 +145,11 @@ export function buildStatusEstimateSummary(input: {
     0,
     Math.round((DateTime.toEpochMillis(input.now) - DateTime.toEpochMillis(startedAt)) / 1_000),
   );
+  const request = input.projection.messages.find(
+    (message) => message.id === run.userMessageId && message.role === "user" && !message.streaming,
+  );
   const recentMessages = input.projection.messages
-    .filter((message) => !message.streaming)
+    .filter((message) => !message.streaming && message !== request)
     .slice(-6)
     .map(messageLine);
   const plan = input.projection.plans
@@ -152,6 +165,7 @@ export function buildStatusEstimateSummary(input: {
     `Thread: ${truncate(input.projection.thread.title, 160)}`,
     `Run status: ${run.status}; elapsed ${elapsedSeconds}s`,
     "",
+    ...(request === undefined ? [] : ["Request:", messageLine(request), ""]),
     "Recent messages:",
     ...(recentMessages.length > 0 ? recentMessages : ["(none)"]),
     "",
@@ -160,7 +174,9 @@ export function buildStatusEstimateSummary(input: {
     "",
     "Recent activity:",
     ...(items.length > 0 ? items : ["(none yet)"]),
-  ].join("\n");
+  ]
+    .join("\n")
+    .slice(0, MAX_SUMMARY_CHARS);
 }
 
 export class StatusEstimateService extends Context.Service<
@@ -264,6 +280,7 @@ const make = Effect.gen(function* () {
         [
           orchestrator.getThreadRecords(threadId, ["plans", "turnItems"], {
             turnItemRunId: run.id,
+            recentTurnItemLimit: MAX_RECENT_ITEMS,
           }),
           orchestrator.getThreadRecords(threadId, ["messages"], {
             messageRunIds: [run.id],
@@ -352,8 +369,10 @@ const make = Effect.gen(function* () {
   const start = Effect.fn("StatusEstimateService.start")(function* () {
     const fibers = yield* FiberMap.make<ThreadId>();
     const activeLoops = yield* Ref.make<ReadonlySet<ThreadId>>(new Set());
+    const enabled = yield* Ref.make((yield* serverSettings.getSettings).statusEstimateEnabled);
 
     const reconcile = Effect.fn("StatusEstimateService.reconcile")(function* () {
+      if (!(yield* Ref.get(enabled))) return;
       const snapshot = yield* orchestrator
         .getShellSnapshot({})
         .pipe(
@@ -372,9 +391,12 @@ const make = Effect.gen(function* () {
     });
 
     const enqueue = Effect.fn("StatusEstimateService.enqueue")(function* (threadId: ThreadId) {
-      const active = yield* Ref.get(activeLoops);
-      if (!active.has(threadId) && active.size >= MAX_ESTIMATING_THREADS) return;
-      yield* Ref.update(activeLoops, (current) => new Set(current).add(threadId));
+      const acquired = yield* Ref.modify(activeLoops, (active) =>
+        active.has(threadId) || active.size >= MAX_ESTIMATING_THREADS
+          ? [false, active]
+          : [true, new Set(active).add(threadId)],
+      );
+      if (!acquired) return;
       yield* FiberMap.run(fibers, threadId, { onlyIfMissing: true })(
         Effect.gen(function* () {
           while (true) {
@@ -419,6 +441,7 @@ const make = Effect.gen(function* () {
     const handleEvent = Effect.fn("StatusEstimateService.handleEvent")(function* (
       event: OrchestrationV2DomainEvent,
     ) {
+      if (!(yield* Ref.get(enabled))) return;
       if (event.type === "run.updated") {
         const run = event.payload;
         if (isTerminalRunStatus(run.status)) {
@@ -454,7 +477,9 @@ const make = Effect.gen(function* () {
     const settingsChanges = yield* serverSettings.subscribeChanges;
     yield* forkParked(
       Stream.runForEach(settingsChanges, (settings) =>
-        settings.statusEstimateEnabled ? reconcile() : stopAll,
+        Ref.set(enabled, settings.statusEstimateEnabled).pipe(
+          Effect.andThen(settings.statusEstimateEnabled ? reconcile() : stopAll),
+        ),
       ).pipe(
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)

@@ -1,6 +1,5 @@
-import type { EnvironmentId, StatusEstimateState } from "@t3tools/contracts";
+import type { EnvironmentId, RunId, StatusEstimateState, ThreadId } from "@t3tools/contracts";
 
-import type { Thread } from "../../types";
 import { useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
@@ -11,24 +10,24 @@ import { useEnvironmentQuery } from "../../state/query";
  */
 export function useStatusEstimate(
   environmentId: EnvironmentId,
-  thread: Thread | undefined,
+  threadId: ThreadId | undefined,
+  activeRunId: RunId | null | undefined,
 ): StatusEstimateState | null {
   const config = useServerConfigs().get(environmentId);
   const enabled =
     config?.environment.capabilities.statusEstimate === true &&
     config.settings.statusEstimateEnabled === true;
   const { data } = useEnvironmentQuery(
-    enabled && thread
+    enabled && threadId
       ? orchestrationEnvironment.v2.statusEstimate({
           environmentId,
-          input: { threadId: thread.id },
+          input: { threadId },
         })
       : null,
   );
   if (data === null || data === undefined) return null;
   // A new turn starts before its first estimate: hide the previous turn's 100% state. The
   // executing run is `runtime.activeRunId`; `latestRun` can be a queued run behind it.
-  const activeRunId = thread?.runtime?.activeRunId ?? thread?.latestRun?.runId;
   if (activeRunId !== null && activeRunId !== undefined && data.runId !== activeRunId) {
     return null;
   }

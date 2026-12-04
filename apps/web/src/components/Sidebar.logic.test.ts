@@ -1999,10 +1999,20 @@ describe("resolveAdjacentThreadId", () => {
     ).toBe("three");
   });
 
-  it("returns null for an empty or single-row sidebar", () => {
+  it("opens the only row unless it is already selected", () => {
     expect(
       resolveAdjacentThreadId({ threadIds: [], currentThreadId: null, direction: "next" }),
     ).toBeNull();
+    expect(
+      resolveAdjacentThreadId({ threadIds: ["only"], currentThreadId: null, direction: "next" }),
+    ).toBe("only");
+    expect(
+      resolveAdjacentThreadId({
+        threadIds: ["only"],
+        currentThreadId: "hidden",
+        direction: "previous",
+      }),
+    ).toBe("only");
     expect(
       resolveAdjacentThreadId({ threadIds: ["only"], currentThreadId: "only", direction: "next" }),
     ).toBeNull();

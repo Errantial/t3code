@@ -912,7 +912,7 @@ export function resolveAdjacentThreadId<T>(input: {
 }): T | null {
   const { currentThreadId, direction, threadIds } = input;
 
-  if (threadIds.length <= 1) {
+  if (threadIds.length === 0 || (threadIds.length === 1 && threadIds[0] === currentThreadId)) {
     return null;
   }
 

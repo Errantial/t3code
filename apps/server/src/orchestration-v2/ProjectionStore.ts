@@ -386,6 +386,7 @@ const PROMPT_NARROWING_BLOCKING_FILTERS = [
   "latestRunLimit",
   "turnItemRunId",
   "turnItemRunIds",
+  "recentTurnItemLimit",
   "turnItemNodeIds",
   "turnItemRequestIds",
   "turnItemStatuses",
@@ -403,6 +404,7 @@ export interface ProjectionRecordFilter {
   /** User messages that are monitor notifications or delegated-completion wakes, through their partial index. */
   readonly delegatedTaskMessagesOnly?: true;
   readonly turnItemRunId?: RunId;
+  readonly recentTurnItemLimit?: number;
   readonly messageIds?: ReadonlyArray<MessageId>;
   readonly messageRunIds?: ReadonlyArray<RunId>;
   readonly turnItemRunIds?: ReadonlyArray<RunId | null>;
@@ -4167,7 +4169,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ))
             ? []
             : window === undefined
-              ? yield* sql<PayloadRow>`
+              ? filter?.recentTurnItemLimit !== undefined
+                ? yield* sql<PayloadRow>`
+                  SELECT payload_json FROM orchestration_v2_projection_turn_items
+                  ${
+                    filter.turnItemRunId === undefined
+                      ? sql``
+                      : sql`INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx`
+                  }
+                  WHERE ${turnItemMatch(threadId, filter)}
+                  ORDER BY ordinal DESC, turn_item_id DESC
+                  LIMIT ${filter.recentTurnItemLimit}
+                `.pipe(Effect.map((rows) => rows.toReversed()))
+                : yield* sql<PayloadRow>`
                 SELECT payload_json
                 FROM orchestration_v2_projection_turn_items
                 ${
@@ -4959,6 +4973,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           filter?.turnItemStatuses === undefined &&
           filter?.turnItemRunId === undefined &&
           filter?.turnItemRunIds === undefined &&
+          filter?.recentTurnItemLimit === undefined &&
           filter?.turnItemNodeIds === undefined &&
           (filter?.turnItemTypes === undefined || filter.turnItemTypes.includes(type));
         if (

@@ -932,6 +932,31 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
         "USING COVERING INDEX orchestration_v2_projection_turn_items_thread_run_idx (thread_id=? AND run_id=?)",
       );
     }
+    const capped = yield* store.getThreadRecords(threadId, ["turnItems"], {
+      turnItemRunIds: [rolledBackRun, null],
+      recentTurnItemLimit: 1,
+    });
+    assert.deepEqual(
+      capped.turnItems.map((item) => item.id),
+      [runlessItem],
+    );
+    const recentActivity = traceSqlStatements();
+    yield* store
+      .getThreadRecords(threadId, ["turnItems"], {
+        turnItemRunId: rolledBackRun,
+        recentTurnItemLimit: 14,
+      })
+      .pipe(Effect.withTracer(recentActivity.tracer));
+    const recentActivitySql = recentActivity.statements.find((statement) =>
+      statement.includes("FROM orchestration_v2_projection_turn_items"),
+    );
+    assert.isDefined(recentActivitySql);
+    assert.include(
+      (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${recentActivitySql}`))
+        .map((row) => row.detail)
+        .join("\n"),
+      "USING INDEX orchestration_v2_projection_turn_items_run_ordinal_idx (run_id=?)",
+    );
     assert.deepEqual(
       records.providerTurns.map((turn) => turn.id),
       ["turn:idle-newest"],

@@ -15,7 +15,6 @@ import {
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
-import { useEnvironmentScope } from "../../state/session";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   importPastedComposerText,
@@ -57,7 +56,6 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
-  AuthSettingsWriteScope,
 } from "@t3tools/contracts";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -140,9 +138,7 @@ import { ComposerBanner } from "./ComposerBanner";
 import { ComposerSurface } from "./ComposerSurface";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
-import { StatusEstimateBar } from "./StatusEstimateBar";
-import { useStatusEstimate } from "./useStatusEstimate";
-import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { ComposerStatusEstimate } from "./ComposerStatusEstimate";
 import {
   attachmentsToReleaseOnUploadCapabilityLoss,
   classifyComposerAttachmentFile,
@@ -1224,12 +1220,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const backgroundThread = use(BackgroundThreadContext);
   const hiddenThread = use(HiddenThreadContext);
-  const statusEstimate = useStatusEstimate(
-    environmentId,
-    backgroundThread || hiddenThread ? undefined : activeThread,
-  );
-  const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
-  const canUpdateSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to keydown, window blur and the desktop paste-as-text event to arm plain-text paste
   useEffect(() => {
     // A background composer listens on its own form, so it never hears the main composer's keys.
@@ -3985,19 +3975,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
-          {statusEstimate ? (
-            <StatusEstimateBar
-              state={statusEstimate}
+          {!backgroundThread && !hiddenThread && activeThread ? (
+            <ComposerStatusEstimate
+              environmentId={environmentId}
+              threadId={activeThread.id}
+              activeRunId={activeThread.runtime?.activeRunId ?? activeThread.latestRun?.runId}
               settings={{
                 showPercent: settings.statusEstimateShowPercent,
                 showStatus: settings.statusEstimateShowStatus,
                 showDetails: settings.statusEstimateShowDetails,
               }}
-              onDisable={
-                canUpdateSettings
-                  ? () => updateEnvironmentSettings({ statusEstimateEnabled: false })
-                  : undefined
-              }
             />
           ) : null}
           {showComposerTopDrawer ? (
