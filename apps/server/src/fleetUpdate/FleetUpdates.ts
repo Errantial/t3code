@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSelfUpdate from "../cloud/selfUpdate.ts";
 
 const FLEET_RELEASE_REPOSITORY = "Errantial/t3onsteroids";
 const GITHUB_API = "https://api.github.com";
@@ -141,6 +142,7 @@ const fetchRelease = Effect.fn("FleetUpdates.fetchRelease")(function* (
 const makeService = Effect.fn("FleetUpdates.makeService")(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const httpClient = yield* HttpClient.HttpClient;
+  const selfUpdate = yield* Effect.serviceOption(ServerSelfUpdate.ServerSelfUpdate);
 
   const status = Effect.fn("FleetUpdates.status")(function* (input?: {
     readonly tag?: string | undefined;
@@ -168,15 +170,36 @@ const makeService = Effect.fn("FleetUpdates.makeService")(function* () {
     }
     const release = current.release;
     const machine = current.machine;
-    return {
+    const result = (action: FleetUpdateResult["action"], reason?: string): FleetUpdateResult => ({
       release,
       dryRun,
       machine,
-      action: "unsupported" as const,
+      action,
       fromVersion: machine.currentVersion,
       toVersion: release.version,
-      ...(machine.reason === undefined ? {} : { reason: machine.reason }),
-    };
+      ...(reason === undefined ? {} : { reason }),
+    });
+    if (dryRun) return result("planned");
+    if (input.confirm !== true) {
+      return yield* new FleetUpdateError({
+        reason: "confirmation_required",
+        message: "A fleet update changes machines. Pass confirm:true after the user confirms.",
+      });
+    }
+    if (selfUpdate._tag === "None") {
+      return result("unsupported", "The self-update service is unavailable on this machine.");
+    }
+    const updated = yield* selfUpdate.value
+      .update({ targetVersion: release.version })
+      .pipe(Effect.result);
+    return updated._tag === "Failure"
+      ? result("failed", updated.failure.message)
+      : updated.success.targetVersion === release.version
+        ? result("accepted")
+        : result(
+            "failed",
+            `The machine offered ${updated.success.targetVersion}, not ${release.version}.`,
+          );
   });
 
   return FleetUpdates.of({ status, update });

@@ -17,6 +17,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as SwarmRegistry from "../../../swarm/SwarmRegistry.ts";
+import * as ProcessRunner from "../../../processRunner.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
 let swarmRequestCounter = 0;
@@ -156,7 +157,9 @@ const handlers = {
       for (const member of swarm.members) {
         if (keys !== undefined && !keys.has(member.key)) continue;
         const status =
-          member.taskId === null ? member.status : (liveStatus.get(member.taskId) ?? member.status);
+          member.taskId === null
+            ? member.status
+            : (liveStatus.get(member.taskId as never) ?? member.status);
         if (
           status === "running" ||
           status === "pending" ||
@@ -193,6 +196,67 @@ const handlers = {
       return { swarmId: swarm.id, retried };
     }),
   ),
+  swarm_verify: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
+      if (registry._tag === "None") {
+        return yield* new OrchestratorMcpFailure({
+          code: "orchestration_error",
+          message: "The swarm registry is unavailable.",
+        });
+      }
+      const swarm = yield* registry.value.get(input.swarmId);
+      if (swarm === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `No swarm with id ${input.swarmId}.`,
+        });
+      }
+      const { threads } = yield* readCaller();
+      const runner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
+      if (runner._tag === "None") {
+        return yield* new OrchestratorMcpFailure({
+          code: "orchestration_error",
+          message: "The process runner is unavailable.",
+        });
+      }
+      const keys = input.keys === undefined ? undefined : new Set(input.keys);
+      const results: Array<{
+        key: string;
+        cwd: string;
+        exitCode: number;
+        stdout: string;
+        stderr: string;
+      }> = [];
+      for (const member of swarm.members) {
+        if (keys !== undefined && !keys.has(member.key)) continue;
+        if (member.childThreadId === null) continue;
+        const shell = yield* threads
+          .getThreadShell(member.childThreadId as never)
+          .pipe(Effect.orElseSucceed(() => null));
+        const cwd = shell?.worktreePath;
+        if (cwd === null || cwd === undefined) continue;
+        const run = yield* runner.value
+          .run({
+            command: "sh",
+            args: ["-c", input.command],
+            cwd,
+            timeout: "120 seconds",
+            outputMode: "truncate",
+          })
+          .pipe(Effect.orElseSucceed(() => undefined));
+        if (run === undefined) continue;
+        results.push({
+          key: member.key,
+          cwd,
+          exitCode: run.code ?? -1,
+          stdout: run.stdout.slice(-4000),
+          stderr: run.stderr.slice(-4000),
+        });
+      }
+      return { swarmId: swarm.id, results };
+    }),
+  ),
   swarm_status: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const { threads, caller } = yield* readCaller();
@@ -211,6 +275,29 @@ const handlers = {
               new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
           ),
         );
+      const live = new Map(subagents.map((member) => [member.id, member]));
+      const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
+      const records = registry._tag === "Some" ? yield* registry.value.listForThread(threadId) : [];
+      if (records.length > 0) {
+        const latest = records.toSorted((left, right) =>
+          right.createdAt.localeCompare(left.createdAt),
+        )[0]!;
+        return {
+          threadId,
+          members: latest.members.map((member) => {
+            const current = member.taskId === null ? undefined : live.get(member.taskId as never);
+            return {
+              taskId: (member.taskId ?? member.key) as never,
+              title: member.title,
+              status: current?.status ?? member.status,
+              childThreadId: (current?.childThreadId ?? member.childThreadId) as never,
+              providerInstanceId: (current?.providerInstanceId ??
+                member.providerInstanceId) as never,
+              model: current?.model ?? member.model,
+            };
+          }),
+        };
+      }
       return {
         threadId,
         members: subagents

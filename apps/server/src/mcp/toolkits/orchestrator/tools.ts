@@ -460,6 +460,34 @@ const SwarmRetryTool = Tool.make("swarm_retry", {
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const SwarmVerifyTool = Tool.make("swarm_verify", {
+  description:
+    "Run a verification command in each selected member's checkout and return exit codes and output tails. Requires child threads with a checkout.",
+  parameters: Schema.Struct({
+    swarmId: TrimmedNonEmptyString,
+    command: TrimmedNonEmptyString,
+    keys: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  }),
+  success: Schema.Struct({
+    swarmId: Schema.String,
+    results: Schema.Array(
+      Schema.Struct({
+        key: Schema.String,
+        cwd: Schema.String,
+        exitCode: Schema.Number,
+        stdout: Schema.String,
+        stderr: Schema.String,
+      }),
+    ),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Verify swarm members")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
@@ -467,6 +495,7 @@ export const OrchestratorToolkit = Toolkit.make(
   SwarmStatusTool,
   SwarmCancelTool,
   SwarmRetryTool,
+  SwarmVerifyTool,
   TaskStatusTool,
   TaskCancelTool,
   WorkflowStopTool,

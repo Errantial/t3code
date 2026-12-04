@@ -314,6 +314,14 @@ export class InstructionStore {
     for (const file of index.files) {
       const sync = index.syncs.find((candidate) => candidate.fileId === file.id);
       if (sync === undefined) continue;
+      const profile = file.projectId === undefined ? undefined : index.profiles[file.projectId];
+      if (profile !== undefined) {
+        const selected =
+          profile.mode === "shared"
+            ? profile.shared
+            : (profile.environments[this.environmentId ?? ""] ?? []);
+        if (!selected.includes(file.id)) continue;
+      }
       for (const target of sync.targets) {
         const path = this.resolveTarget(target);
         if (path === null) continue;
