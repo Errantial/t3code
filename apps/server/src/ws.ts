@@ -1620,8 +1620,7 @@ export const layerWsRpc = (
       const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
       const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
       const fleetUpdates = yield* FleetUpdates.FleetUpdates.pipe(
-        Effect.provide(FleetUpdates.layer),
-        Effect.provide(FetchHttpClient.layer),
+        Effect.provide(FleetUpdates.layer.pipe(Layer.provide(FetchHttpClient.layer))),
       );
       const npmRelease = yield* NpmRelease.NpmRelease;
       const config = yield* ServerConfig.ServerConfig;
