@@ -140,15 +140,25 @@ const fetchRelease = Effect.fn("FleetUpdates.fetchRelease")(function* (
 });
 
 const makeService = Effect.fn("FleetUpdates.makeService")(function* () {
-  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
   const httpClient = yield* HttpClient.HttpClient;
   const selfUpdate = yield* Effect.serviceOption(ServerSelfUpdate.ServerSelfUpdate);
 
   const status = Effect.fn("FleetUpdates.status")(function* (input?: {
     readonly tag?: string | undefined;
   }) {
-    const descriptor = yield* environment.getDescriptor;
-    const machine = fleetMachineStatus(descriptor);
+    const machine =
+      environment._tag === "Some"
+        ? fleetMachineStatus(yield* environment.value.getDescriptor)
+        : {
+            environmentId: "unknown" as never,
+            label: "This machine",
+            platform: "unknown",
+            variant: "manual" as const,
+            currentVersion: "unknown",
+            updateSupported: false,
+            reason: "Environment information is unavailable.",
+          };
     const release = yield* fetchRelease(httpClient, input?.tag).pipe(Effect.result);
     return release._tag === "Failure"
       ? { release: null, machine, releaseError: release.failure.message }
