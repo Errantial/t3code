@@ -164,7 +164,9 @@ const handlers = {
           status === "running" ||
           status === "pending" ||
           status === "starting" ||
-          status === "queued"
+          status === "queued" ||
+          status === "completed" ||
+          status === "idle"
         )
           continue;
         const result = yield* service
@@ -173,12 +175,15 @@ const handlers = {
             title: member.title,
             mode: "async",
             ...(member.isolation === undefined ? {} : { isolation: member.isolation }),
-            target: {
-              ...(member.providerInstanceId === ""
-                ? {}
-                : { providerInstanceId: member.providerInstanceId as never }),
-              ...(member.model === null ? {} : { model: member.model }),
-            },
+            target:
+              member.target !== undefined
+                ? (member.target as never)
+                : {
+                    ...(member.providerInstanceId === ""
+                      ? {}
+                      : { providerInstanceId: member.providerInstanceId as never }),
+                    ...(member.model === null ? {} : { model: member.model }),
+                  },
             clientRequestId: `swarm-retry:${swarm.id}:${member.key}:${yield* Clock.currentTimeMillis}`,
           })
           .pipe(Effect.orElseSucceed(() => undefined));
@@ -198,6 +203,13 @@ const handlers = {
   ),
   swarm_verify: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      const { limits } = yield* readCaller();
+      if (limits.runtimeMode !== "full-access") {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Verification runs commands on the host and needs a full-access caller.",
+        });
+      }
       const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
       if (registry._tag === "None") {
         return yield* new OrchestratorMcpFailure({
@@ -230,12 +242,30 @@ const handlers = {
       }> = [];
       for (const member of swarm.members) {
         if (keys !== undefined && !keys.has(member.key)) continue;
-        if (member.childThreadId === null) continue;
+        if (member.childThreadId === null) {
+          results.push({
+            key: member.key,
+            cwd: "",
+            exitCode: -1,
+            stdout: "",
+            stderr: "Member has no child checkout to verify.",
+          });
+          continue;
+        }
         const shell = yield* threads
           .getThreadShell(member.childThreadId as never)
           .pipe(Effect.orElseSucceed(() => null));
         const cwd = shell?.worktreePath;
-        if (cwd === null || cwd === undefined) continue;
+        if (cwd === null || cwd === undefined) {
+          results.push({
+            key: member.key,
+            cwd: "",
+            exitCode: -1,
+            stdout: "",
+            stderr: "Member checkout is unavailable.",
+          });
+          continue;
+        }
         const run = yield* runner.value
           .run({
             command: "sh",
@@ -245,7 +275,16 @@ const handlers = {
             outputMode: "truncate",
           })
           .pipe(Effect.orElseSucceed(() => undefined));
-        if (run === undefined) continue;
+        if (run === undefined) {
+          results.push({
+            key: member.key,
+            cwd,
+            exitCode: -1,
+            stdout: "",
+            stderr: "Verification could not start.",
+          });
+          continue;
+        }
         results.push({
           key: member.key,
           cwd,

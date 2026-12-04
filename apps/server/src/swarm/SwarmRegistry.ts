@@ -17,6 +17,7 @@ export interface SwarmMemberRecord {
   readonly providerInstanceId: string;
   readonly model: string | null;
   readonly isolation?: "shared" | "worktree";
+  readonly target?: unknown;
 }
 
 export interface SwarmRecord {
