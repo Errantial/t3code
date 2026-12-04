@@ -1,7 +1,8 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off effectFnOpportunity:off -- imports legacy JSON records during startup.
+// @effect-diagnostics nodeBuiltinImport:off effectFnOpportunity:off -- imports legacy JSON records during startup.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -68,6 +69,15 @@ export class SwarmRegistry extends Context.Service<
   }
 >()("t3/swarm/SwarmRegistry") {}
 
+const readLegacy = (path: string): ReadonlyArray<SwarmRecord> => {
+  const legacy = JSON.parse(NodeFS.readFileSync(path, "utf8")) as {
+    readonly swarms?: ReadonlyArray<SwarmRecord>;
+  };
+  if (!Array.isArray(legacy.swarms)) throw new Error(`Invalid swarm registry at ${path}.`);
+  return legacy.swarms;
+};
+const encode = (record: SwarmRecord) => JSON.stringify(record);
+
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const sql = yield* SqlClient.SqlClient;
@@ -79,16 +89,11 @@ const make = Effect.gen(function* () {
 
   const insert = (record: SwarmRecord) =>
     sql`INSERT OR IGNORE INTO fork_swarms (id, architect_thread_id, record_json)
-        VALUES (${record.id}, ${record.architectThreadId}, ${JSON.stringify(record)})`;
+        VALUES (${record.id}, ${record.architectThreadId}, ${encode(record)})`;
 
   if (NodeFS.existsSync(file)) {
-    const legacy = JSON.parse(NodeFS.readFileSync(file, "utf8")) as {
-      readonly swarms?: ReadonlyArray<SwarmRecord>;
-    };
-    if (!Array.isArray(legacy.swarms)) {
-      return yield* Effect.die(new Error(`Invalid swarm registry at ${file}.`));
-    }
-    yield* sql.withTransaction(Effect.forEach(legacy.swarms, insert, { discard: true }));
+    const legacy = yield* Effect.sync(() => readLegacy(file));
+    yield* sql.withTransaction(Effect.forEach(legacy, insert, { discard: true }));
   }
 
   const get = Effect.fn("SwarmRegistry.get")(function* (id: string) {
@@ -101,7 +106,7 @@ const make = Effect.gen(function* () {
   const replace = Effect.fn("SwarmRegistry.replace")(function* (record: SwarmRecord) {
     const rows = yield* sql<{
       readonly record_json: string;
-    }>`UPDATE fork_swarms SET record_json = ${JSON.stringify(record)} WHERE id = ${record.id}
+    }>`UPDATE fork_swarms SET record_json = ${encode(record)} WHERE id = ${record.id}
        RETURNING record_json`.pipe(Effect.orDie);
     return rows[0] === undefined ? undefined : decode(rows[0]);
   });
@@ -112,7 +117,7 @@ const make = Effect.gen(function* () {
       const record: SwarmRecord = {
         ...input,
         id: `swarm_${yield* random.uuidV4()}`,
-        createdAt: new Date().toISOString(),
+        createdAt: DateTime.formatIso(yield* DateTime.now),
       };
       yield* insert(record).pipe(Effect.orDie);
       return record;

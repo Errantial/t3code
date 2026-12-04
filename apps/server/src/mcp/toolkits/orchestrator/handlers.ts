@@ -20,6 +20,9 @@ import * as SwarmRegistry from "../../../swarm/SwarmRegistry.ts";
 import * as ProcessRunner from "../../../processRunner.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
+const swarmRequestKey = (namespace: string, requestId: string) =>
+  JSON.stringify([namespace, requestId]);
+
 const handlers = {
   orchestrator_capabilities: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
@@ -60,7 +63,7 @@ const handlers = {
       const requestId =
         input.clientRequestId ??
         (yield* SecureRandom.SecureRandom.pipe(Effect.flatMap((random) => random.uuidV4())));
-      const requestKey = JSON.stringify([scope.requestNamespace, requestId]);
+      const requestKey = swarmRequestKey(scope.requestNamespace, requestId);
       const store = registry._tag === "Some" ? registry.value : undefined;
       const existing =
         store === undefined
@@ -410,8 +413,6 @@ const handlers = {
             providerInstanceId: member.providerInstanceId,
             model: member.model,
             attempt: 0,
-            priorTurns: turnsUsed,
-            replacementCount: (member.replacementCount ?? 0) + 1,
             maxAttempts: 3,
             retryAfter: null,
             lastError: null,

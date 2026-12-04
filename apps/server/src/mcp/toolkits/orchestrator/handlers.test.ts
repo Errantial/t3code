@@ -61,6 +61,7 @@ it.effect("launches each swarm member as an async delegated child", () =>
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "swarm-" })),
         Layer.provide(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
       ),
+      NodeCrypto.layer,
       Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: (id) => Effect.succeed(id === threadId ? liveThreadShell(threadId) : null),

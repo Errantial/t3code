@@ -46,6 +46,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
@@ -238,7 +239,7 @@ const CreateSwarmTool = Tool.make("create_swarm", {
   success: OrchestratorMcpCreateSwarmResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
-  dependencies,
+  dependencies: [...dependencies, SecureRandom.SecureRandom],
 })
   .annotate(Tool.Title, "Launch a swarm of agents")
   .annotate(Tool.Destructive, true)
