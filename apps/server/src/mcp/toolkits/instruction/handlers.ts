@@ -256,9 +256,10 @@ const handlers = {
     Effect.gen(function* () {
       const instructions = yield* store;
       return {
-        file: yield* Effect.sync(() => instructions.putFile(input as never)).pipe(
-          Effect.mapError(failure),
-        ),
+        file: yield* Effect.try({
+          try: () => instructions.putFile(input as never),
+          catch: failure,
+        }),
       };
     }),
   ),
@@ -276,16 +277,17 @@ const handlers = {
     Effect.gen(function* () {
       const instructions = yield* store;
       return {
-        sync: yield* Effect.sync(() => instructions.setSync(input as never)).pipe(
-          Effect.mapError(failure),
-        ),
+        sync: yield* Effect.try({
+          try: () => instructions.setSync(input as never),
+          catch: failure,
+        }),
       };
     }),
   ),
   remove_instruction_sync: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const instructions = yield* store;
-      yield* Effect.sync(() => instructions.removeSync(input.id));
+      yield* Effect.try({ try: () => instructions.removeSync(input.id), catch: failure });
       return { removed: true };
     }),
   ),

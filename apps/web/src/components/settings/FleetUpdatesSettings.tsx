@@ -1,10 +1,15 @@
-import type { FleetStatusResult, FleetUpdateResult } from "@t3tools/contracts";
+import {
+  AuthEnvironmentMaintainScope,
+  type FleetStatusResult,
+  type FleetUpdateResult,
+} from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironments } from "~/state/environments";
+import { useEnvironmentsWithScope } from "~/state/session";
 import {
   fleetStatusCommand,
   fleetUpdateCommand,
@@ -31,6 +36,7 @@ function failureMessage(value: unknown): string {
 export function FleetUpdatesSettings() {
   const gt = useGT();
   const { environments } = useEnvironments();
+  const canMaintain = useEnvironmentsWithScope(environments, AuthEnvironmentMaintainScope);
   const statusCommand = useAtomCommand(fleetStatusCommand, { reportFailure: false });
   const updateCommand = useAtomCommand(fleetUpdateCommand, { reportFailure: false });
   const [rows, setRows] = useState<Record<string, RowState>>({});
@@ -91,9 +97,13 @@ export function FleetUpdatesSettings() {
       (candidate): candidate is NonNullable<typeof candidate> =>
         candidate !== null && candidate !== undefined,
     );
+  const releaseError = machineRows
+    .map(({ row }) => row.statusError ?? row.status?.releaseError)
+    .find((error) => error !== undefined);
   const eligible = machineRows
     .filter(
       ({ environment, row }) =>
+        canMaintain.has(environment.environmentId) &&
         environment.connection.phase === "connected" &&
         row.status !== undefined &&
         row.status.machine.updateSupported &&
@@ -105,13 +115,13 @@ export function FleetUpdatesSettings() {
   const updateMachines = async (targets: ReadonlyArray<(typeof environments)[number]>) => {
     if (release === undefined || targets.length === 0) return;
     const labels = targets.map((target) => target.label).join(", ");
-    const confirmed =
-      (await requestConfirmDialog(
-        targets.length === 1
-          ? gt`Update ${labels} from ${rows[String(targets[0]!.environmentId)]?.status?.machine.currentVersion ?? "its current version"} to ${release.version}? T3 will restart there.`
-          : gt`Update ${targets.length} machines (${labels}) to ${release.version}? Each T3 will restart and running threads will be interrupted.`,
-      )) ?? true;
-    if (!confirmed) return;
+    const targetVersion = release.version;
+    const confirmed = await requestConfirmDialog(
+      targets.length === 1
+        ? gt`Update ${labels} from ${rows[String(targets[0]!.environmentId)]?.status?.machine.currentVersion ?? "its current version"} to ${release.version}? T3 will restart there.`
+        : gt`Update ${{ count: targets.length }} machines (${{ labels }}) to ${{ targetVersion }}? Each T3 will restart and interrupt running threads.`,
+    );
+    if (confirmed !== true) return;
     const idsToRun = new Set(targets.map((target) => String(target.environmentId)));
     setBusyIds(idsToRun);
     for (const environment of targets) {
@@ -149,8 +159,10 @@ export function FleetUpdatesSettings() {
         title={gt`Release`}
         description={
           release === undefined
-            ? (machineRows.find(({ row }) => row.statusError !== undefined)?.row.statusError ??
-              gt`Checking the latest t3onsteroids release…`)
+            ? (releaseError ??
+              (machineRows.length === 0
+                ? gt`Connect an environment to check for updates.`
+                : gt`Checking the latest t3onsteroids release…`))
             : gt`${release.tag} · ${release.version}`
         }
         control={
@@ -217,6 +229,7 @@ export function FleetUpdatesSettings() {
                 disabled={
                   busy ||
                   !connected ||
+                  !canMaintain.has(environment.environmentId) ||
                   machine === undefined ||
                   !machine.updateSupported ||
                   upToDate ||
@@ -234,7 +247,7 @@ export function FleetUpdatesSettings() {
         <SettingsRow
           id="fleet-all"
           title={gt`All machines`}
-          description={gt`Update ${eligible.length} machines to the same release, one at a time. A failure stops the run unless you continue.`}
+          description={gt`Update ${{ count: eligible.length }} machines to the same release, one at a time. The batch stops if an update fails.`}
           control={
             <Button
               size="sm"

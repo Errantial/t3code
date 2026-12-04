@@ -52,7 +52,7 @@ export function StatusEstimateBar({
       data-testid="status-estimate-bar"
       data-phase={state.phase}
       className={cn(
-        "rounded-lg border border-border/60 bg-muted/35 px-3 py-1.5 text-xs text-muted-foreground transition-opacity duration-1000",
+        "rounded-lg border border-border/60 bg-muted/35 px-3 py-1.5 text-xs text-muted-foreground transition-opacity duration-1000 motion-reduce:transition-none",
         fading ? "opacity-0" : done ? "opacity-70" : null,
       )}
     >
@@ -94,7 +94,11 @@ export function StatusEstimateBar({
             onClick={() => setExpanded((value) => !value)}
           >
             <ChevronDownIcon
-              className={cn("size-3.5 transition-transform", expanded ? "rotate-180" : null)}
+              aria-hidden
+              className={cn(
+                "size-3.5 transition-transform motion-reduce:transition-none",
+                expanded ? "rotate-180" : null,
+              )}
             />
           </button>
         ) : null}
@@ -105,7 +109,7 @@ export function StatusEstimateBar({
             className="shrink-0 rounded p-0.5 hover:bg-accent hover:text-foreground"
             onClick={onDisable}
           >
-            <EyeOffIcon className="size-3.5" />
+            <EyeOffIcon aria-hidden className="size-3.5" />
           </button>
         ) : null}
       </div>

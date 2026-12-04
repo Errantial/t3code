@@ -1,7 +1,3 @@
-import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-
 /** Who authored a context entry; adapters map this to their own trust model. */
 export type TurnContextTrust = "trusted" | "untrusted";
 
@@ -15,23 +11,6 @@ export interface TurnContextEntry {
   readonly trust: TurnContextTrust;
   readonly text: string;
 }
-
-/**
- * Ordered, budgeted contributor registry. Contributors run after the run's
- * ownership check so a settled run never pays for context their turn cannot use.
- */
-export interface TurnContextContributor<Turn, R = never> {
-  /** Stable key; also the Codex `additionalContext` key. */
-  readonly key: string;
-  readonly trust: TurnContextTrust;
-  /** Lower runs first. */
-  readonly priority: number;
-  /** Hard cap for this contributor's own entry. */
-  readonly maxBytes: number;
-  readonly build: (turn: Turn) => Effect.Effect<TurnContextEntry | undefined, never, R>;
-}
-
-export const DEFAULT_TURN_CONTEXT_TOTAL_MAX_BYTES = 64 * 1024;
 
 const encoder = new TextEncoder();
 
@@ -49,62 +28,6 @@ export function truncateTurnContextText(text: string, maxBytes: number): string 
     }
   }
   return "";
-}
-
-/**
- * Builds the turn's context in priority order, applying each contributor's own
- * cap first and the shared total budget second. A contributor that fails never
- * fails the turn; it contributes nothing.
- */
-export function buildTurnContext<Turn, R = never>(input: {
-  readonly contributors: ReadonlyArray<TurnContextContributor<Turn, R>>;
-  readonly turn: Turn;
-  readonly totalMaxBytes?: number;
-}): Effect.Effect<ReadonlyArray<TurnContextEntry>, never, R> {
-  const totalMaxBytes = input.totalMaxBytes ?? DEFAULT_TURN_CONTEXT_TOTAL_MAX_BYTES;
-  const ordered = [...input.contributors].sort(
-    (left, right) => left.priority - right.priority || left.key.localeCompare(right.key),
-  );
-  return Effect.gen(function* () {
-    const entries: TurnContextEntry[] = [];
-    const seen = new Set<string>();
-    let used = 0;
-    for (const contributor of ordered) {
-      if (seen.has(contributor.key)) continue;
-      const result = yield* Effect.exit(contributor.build(input.turn));
-      if (Exit.isFailure(result)) {
-        if (Cause.hasInterrupts(result.cause)) return yield* Effect.interrupt;
-        continue;
-      }
-      const built = result.value;
-      if (built === undefined || built.text.trim().length === 0) continue;
-      const perContributor = truncateTurnContextText(built.text, contributor.maxBytes);
-      if (perContributor.length === 0) continue;
-      const remaining = totalMaxBytes - used;
-      if (remaining <= 0) break;
-      const text = truncateTurnContextText(perContributor, remaining);
-      if (text.length === 0) break;
-      entries.push({ key: contributor.key, trust: built.trust, text });
-      seen.add(contributor.key);
-      used += encoder.encode(text).length;
-      if (used >= totalMaxBytes) break;
-    }
-    return entries;
-  });
-}
-
-export function turnContextAdditionalContext(
-  entries: ReadonlyArray<TurnContextEntry> | undefined,
-): Record<string, { readonly kind: "application" | "untrusted"; readonly value: string }> {
-  return Object.fromEntries(
-    (entries ?? []).map((entry) => [
-      entry.key,
-      {
-        kind: entry.trust === "trusted" ? ("application" as const) : ("untrusted" as const),
-        value: entry.text,
-      },
-    ]),
-  );
 }
 
 const escapeAttribute = (value: string): string =>
