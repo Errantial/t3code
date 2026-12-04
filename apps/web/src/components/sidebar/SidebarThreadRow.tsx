@@ -52,6 +52,7 @@ import {
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
+  NetworkIcon,
   PinIcon,
   PinOffIcon,
   ShieldQuestionIcon,
@@ -713,6 +714,8 @@ type SidebarThreadRowProps = {
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
+  /** Active members of a recorded swarm on this thread; 0 or absent hides the chip. */
+  swarmActive?: number | undefined;
 };
 
 // Mounted only while renaming, so each rename starts uncommitted.
@@ -1469,6 +1472,31 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       other: part`${n} subagents running`,
     },
   )}`;
+  const swarmActive = props.swarmActive ?? 0;
+  const swarmLabel = gt`${plural(
+    { count: swarmActive },
+    {
+      one: part`${n} swarm agent active`,
+      other: part`${n} swarm agents active`,
+    },
+  )}`;
+  const swarmBadge =
+    swarmActive > 0 ? (
+      <SharedTooltipTrigger
+        render={
+          <span
+            role="img"
+            aria-label={swarmLabel}
+            className="inline-flex shrink-0 items-center gap-1 text-secondary-label text-xs"
+          />
+        }
+        side="top"
+        label={swarmLabel}
+      >
+        <NetworkIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+        {swarmActive}
+      </SharedTooltipTrigger>
+    ) : null;
   const subagentsBadge =
     runningSubagents > 0 ? (
       <SharedTooltipTrigger
@@ -1586,7 +1614,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "terminals":
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":
-        return subagentsBadge;
+        return (
+          <>
+            {swarmBadge}
+            {subagentsBadge}
+          </>
+        );
       case "pullRequest":
         return prBadge;
       case "issues":

@@ -21112,6 +21112,16 @@
       }
     ]
   ],
+  "d8e6fdc60c62f2ca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [0, " swarm agent active"],
+        "other": [0, " swarm agents active"]
+      }
+    ]
+  ],
   "4eee0e126aaba815": "Dispensar notificação de despertar",
   "2e39e8c8279662d7": "Despertar thread agora",
   "a8f30f631e2b010e": "Aguardando sincronização com o ambiente",

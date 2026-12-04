@@ -20995,6 +20995,16 @@
       }
     ]
   ],
+  "d8e6fdc60c62f2ca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [0, " swarm agent active"],
+        "other": [0, " swarm agents active"]
+      }
+    ]
+  ],
   "4eee0e126aaba815": "Stäng aviseringen Väckt",
   "2e39e8c8279662d7": "Väck tråden nu",
   "a8f30f631e2b010e": "Väntar på synkronisering med sin miljö",

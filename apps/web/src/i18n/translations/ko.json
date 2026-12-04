@@ -20078,6 +20078,16 @@
       }
     ]
   ],
+  "d8e6fdc60c62f2ca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [0, " swarm agent active"],
+        "other": [0, " swarm agents active"]
+      }
+    ]
+  ],
   "4eee0e126aaba815": "깨어남 알림 닫기",
   "2e39e8c8279662d7": "지금 스레드 깨우기",
   "a8f30f631e2b010e": "환경과의 동기화를 기다리는 중",

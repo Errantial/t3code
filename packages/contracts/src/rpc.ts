@@ -42,6 +42,7 @@ import {
   FleetUpdateInput,
   FleetUpdateResult,
 } from "./fleetUpdate.ts";
+import { SwarmSummariesResult } from "./swarm.ts";
 import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
@@ -621,6 +622,7 @@ export const WS_METHODS = {
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
   fleetStatus: "fleet.status",
   fleetUpdate: "fleet.update",
+  swarmSummaries: "swarm.summaries",
   serverUpsertKeybinding: "server.upsertKeybinding",
   serverRemoveKeybinding: "server.removeKeybinding",
   serverRunStorageCleanup: "server.runStorageCleanup",
@@ -992,6 +994,12 @@ const WsFleetUpdateRpc = Rpc.make(WS_METHODS.fleetUpdate, {
   payload: FleetUpdateInput,
   success: FleetUpdateResult,
   error: Schema.Union([FleetUpdateError, EnvironmentAuthorizationError]),
+});
+
+const WsSwarmSummariesRpc = Rpc.make(WS_METHODS.swarmSummaries, {
+  payload: Schema.Struct({}),
+  success: SwarmSummariesResult,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -2666,6 +2674,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCommitDesktopUpdateRpc,
   WsFleetStatusRpc,
   WsFleetUpdateRpc,
+  WsSwarmSummariesRpc,
   WsServerUpsertKeybindingRpc,
   WsServerRemoveKeybindingRpc,
   WsServerRunStorageCleanupRpc,

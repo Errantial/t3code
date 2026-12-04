@@ -18,6 +18,14 @@ export interface SwarmMemberRecord {
   readonly model: string | null;
   readonly isolation?: "shared" | "worktree";
   readonly target?: unknown;
+  /** Automatic retries consumed so far; absent on records written before retries. */
+  readonly attempt?: number;
+  readonly maxAttempts?: number;
+  /** When a scheduled retry becomes due; null while not waiting. */
+  readonly retryAfter?: string | null;
+  readonly lastError?: string | null;
+  /** False after a user stops the member, so the supervisor leaves it alone. */
+  readonly autoRetry?: boolean;
 }
 
 export interface SwarmRecord {
@@ -34,7 +42,9 @@ export class SwarmRegistry extends Context.Service<
   {
     readonly create: (input: Omit<SwarmRecord, "id" | "createdAt">) => Effect.Effect<SwarmRecord>;
     readonly listForThread: (threadId: string) => Effect.Effect<ReadonlyArray<SwarmRecord>>;
+    readonly listAll: () => Effect.Effect<ReadonlyArray<SwarmRecord>>;
     readonly get: (id: string) => Effect.Effect<SwarmRecord | undefined>;
+    readonly replace: (record: SwarmRecord) => Effect.Effect<SwarmRecord | undefined>;
     readonly replaceMember: (
       id: string,
       key: string,
@@ -85,7 +95,13 @@ export const layer = Layer.effect(
         }).pipe(Effect.map((next) => next.swarms.at(-1)!)),
       listForThread: (threadId) =>
         Effect.sync(() => read().swarms.filter((swarm) => swarm.architectThreadId === threadId)),
+      listAll: () => Effect.sync(() => read().swarms),
       get: (id) => Effect.sync(() => read().swarms.find((swarm) => swarm.id === id)),
+      replace: (record) =>
+        update((current) => ({
+          ...current,
+          swarms: current.swarms.map((swarm) => (swarm.id === record.id ? record : swarm)),
+        })).pipe(Effect.map((next) => next.swarms.find((swarm) => swarm.id === record.id))),
       replaceMember: (id, key, member) =>
         update((current) => ({
           ...current,

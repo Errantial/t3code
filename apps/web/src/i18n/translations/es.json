@@ -21084,6 +21084,16 @@
       }
     ]
   ],
+  "d8e6fdc60c62f2ca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [0, " swarm agent active"],
+        "other": [0, " swarm agents active"]
+      }
+    ]
+  ],
   "4eee0e126aaba815": "Descartar notificación de reactivación",
   "2e39e8c8279662d7": "Reactivar hilo ahora",
   "a8f30f631e2b010e": "Esperando para sincronizar con su entorno",

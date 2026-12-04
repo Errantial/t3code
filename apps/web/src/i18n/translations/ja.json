@@ -20223,6 +20223,16 @@
       }
     ]
   ],
+  "d8e6fdc60c62f2ca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [0, " swarm agent active"],
+        "other": [0, " swarm agents active"]
+      }
+    ]
+  ],
   "4eee0e126aaba815": "再開の通知を閉じる",
   "2e39e8c8279662d7": "スレッドを今すぐ再開",
   "a8f30f631e2b010e": "環境との同期を待っています",

@@ -206,6 +206,8 @@ import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as FleetUpdates from "./fleetUpdate/FleetUpdates.ts";
+import * as SwarmRegistry from "./swarm/SwarmRegistry.ts";
+import { swarmMemberIsActive } from "./swarm/SwarmSupervisor.logic.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -2886,6 +2888,18 @@ export const layerWsRpc = (
           serverSelfUpdate.commitDesktopUpdate(input.requestId),
         [WS_METHODS.fleetStatus]: (input) => fleetUpdates.status(input),
         [WS_METHODS.fleetUpdate]: (input) => fleetUpdates.update(input),
+        [WS_METHODS.swarmSummaries]: Effect.fn("ws.swarm_summaries")(function* (_input) {
+          const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
+          if (registry._tag === "None") return { summaries: [] };
+          const swarms = yield* registry.value.listAll();
+          return {
+            summaries: swarms.map((swarm) => ({
+              architectThreadId: swarm.architectThreadId as never,
+              active: swarm.members.filter((member) => swarmMemberIsActive(member.status)).length,
+              total: swarm.members.length,
+            })),
+          };
+        }),
         [WS_METHODS.serverUpsertKeybinding]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (rule) {

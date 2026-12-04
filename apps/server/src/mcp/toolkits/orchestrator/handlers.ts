@@ -118,6 +118,15 @@ const handlers = {
                   entry.outcome === "launched"
                     ? entry.value.model
                     : (entry.member.target?.model ?? null),
+                ...(entry.member.isolation === undefined
+                  ? {}
+                  : { isolation: entry.member.isolation }),
+                ...(entry.member.target === undefined ? {} : { target: entry.member.target }),
+                attempt: entry.outcome === "launched" ? 0 : 1,
+                maxAttempts: 3,
+                retryAfter: null,
+                autoRetry: true,
+                ...(entry.outcome === "failed" ? { lastError: entry.failure.message } : {}),
               })),
             })).id
           : undefined;
@@ -333,6 +342,11 @@ const handlers = {
               providerInstanceId: (current?.providerInstanceId ??
                 member.providerInstanceId) as never,
               model: current?.model ?? member.model,
+              attempt: member.attempt ?? 0,
+              maxAttempts: member.maxAttempts ?? 3,
+              retryAfter: member.retryAfter ?? null,
+              lastError: member.lastError ?? null,
+              maxTurns: latest.maxTurns,
             };
           }),
         };
@@ -348,6 +362,11 @@ const handlers = {
             childThreadId: member.childThreadId,
             providerInstanceId: member.providerInstanceId,
             model: member.model,
+            attempt: 0,
+            maxAttempts: 3,
+            retryAfter: null,
+            lastError: null,
+            maxTurns: null,
           })),
       };
     }),
@@ -379,10 +398,29 @@ const handlers = {
           wanted.has(member.id) &&
           (member.status === "running" || member.status === "pending"),
       );
+      const cancelled: Array<(typeof candidates)[number]["id"]> = [];
       for (const member of candidates) {
         yield* service.cancelTask(scope, { taskId: member.id });
+        cancelled.push(member.id);
       }
-      return { threadId, cancelled: candidates.map((member) => member.id) };
+      const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
+      if (registry._tag === "Some" && cancelled.length > 0) {
+        const cancelledIds = new Set<string>(cancelled);
+        const swarms = yield* registry.value.listForThread(threadId);
+        for (const swarm of swarms) {
+          for (const member of swarm.members) {
+            if (member.taskId === null || !cancelledIds.has(member.taskId)) continue;
+            yield* registry.value.replaceMember(swarm.id, member.key, {
+              ...member,
+              status: "cancelled",
+              autoRetry: false,
+              retryAfter: null,
+              lastError: "Stopped by user.",
+            });
+          }
+        }
+      }
+      return { threadId, cancelled };
     }),
   ),
   task_status: McpToolAccess.actsAsCaller(({ taskId }) =>

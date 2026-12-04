@@ -148,6 +148,8 @@ import {
   useEnvironmentMachines,
   usePrimaryEnvironmentId,
 } from "../state/environments";
+import { environmentIdsKey } from "../state/environmentAtomList";
+import { swarmSummariesAtom } from "../state/swarmSummaries";
 import {
   readThreadShell,
   useAllEnvironmentProjectSnapshotsReady,
@@ -1095,6 +1097,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [savedOnly, setSavedOnly] = useState(false);
   const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
+  const connectedEnvironmentKey = environmentIdsKey(connectedEnvironmentIds);
+  const swarmSummaryResults = useAtomValue(swarmSummariesAtom(connectedEnvironmentKey));
+  const swarmActiveByThreadKey = new Map<string, number>();
+  connectedEnvironmentIds.forEach((environmentId, index) => {
+    const result = swarmSummaryResults[index];
+    if (result?._tag !== "Success") return;
+    for (const summary of result.value.summaries) {
+      if (summary.active <= 0) continue;
+      swarmActiveByThreadKey.set(`${environmentId}:${summary.architectThreadId}`, summary.active);
+    }
+  });
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
   const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
@@ -3712,6 +3725,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             dragState?.activeKey === threadKey && dragTargetSection === "pinned"
                           }
                           sweepAction={actionSweep?.keys.has(threadKey) ? actionSweep.action : null}
+                          swarmActive={swarmActiveByThreadKey.get(threadKey) ?? 0}
                           snoozeWakeLabelText={
                             section === "snoozed" && thread.snoozedUntil != null
                               ? snoozeWakeLabel(
