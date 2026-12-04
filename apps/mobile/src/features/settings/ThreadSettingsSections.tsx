@@ -210,6 +210,8 @@ export function WorkingSectionSettings() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const workingShelfEnabled =
     AsyncResult.isSuccess(preferences) && preferences.value.workingShelfEnabled !== false;
+  const pinnedThreadsOnTop =
+    AsyncResult.isSuccess(preferences) && preferences.value.pinnedThreadsOnTop !== false;
 
   return (
     <View className="gap-3">
@@ -220,6 +222,14 @@ export function WorkingSectionSettings() {
           value={workingShelfEnabled}
           onValueChange={(value) => {
             void savePreferences({ workingShelfEnabled: value });
+          }}
+        />
+        <SettingsSwitchRow
+          icon="pin"
+          label={gt`Pinned threads on top`}
+          value={pinnedThreadsOnTop}
+          onValueChange={(value) => {
+            void savePreferences({ pinnedThreadsOnTop: value });
           }}
         />
       </SettingsSection>

@@ -13,6 +13,7 @@ export function useThreadListV2ShelfPreferences() {
   const settledShelfExpanded =
     loaded && preferencesResult.value.threadListSettledShelfExpanded === true;
   const workingShelfEnabled = loaded && preferencesResult.value.workingShelfEnabled !== false;
+  const pinnedThreadsOnTop = loaded && preferencesResult.value.pinnedThreadsOnTop !== false;
   const workingShelfExpanded =
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
 
@@ -47,6 +48,7 @@ export function useThreadListV2ShelfPreferences() {
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
+    pinnedThreadsOnTop,
     workingShelfExpanded,
     toggleSettledShelf,
     toggleSnoozedShelf,

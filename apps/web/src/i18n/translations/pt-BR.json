@@ -9536,6 +9536,7 @@
   "4c363d865e9f082e": "Escolha um projeto",
   "348af08b0abfeedd": "Adicione um projeto",
   "1bbfd30a652f7e0f": "ou comece sem projeto",
+  "4536a79870857241": "start a swarm",
   "f003a9f95602d5f5": [
     {
       "i": 1,
@@ -11219,6 +11220,7 @@
   "0eb20c05c6f7254f": "O limite de anexos foi atingido.",
   "ee0fa654072fd5eb": "O rascunho rejeitou este anexo (duplicado ou limite de anexos atingido).",
   "9b9e4718603d7ee4": "Trocar o modelo de resposta desta thread",
+  "1c9730bb3be34b19": "Describe an outcome and launch a team of agents",
   "7622fc5f36567f48": "Fazer uma pergunta paralela em um novo chat paralelo",
   "fc03ea4f0b8998b7": "Igual a /side",
   "cdba0f49a3696806": "Iniciar uma nova sessão; as mensagens anteriores continuam visíveis",

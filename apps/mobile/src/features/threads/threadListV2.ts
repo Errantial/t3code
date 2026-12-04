@@ -774,6 +774,7 @@ export function buildThreadListV2Items(input: {
   readonly settledLimit?: number;
   readonly now: string;
   readonly workingShelfEnabled?: boolean;
+  readonly pinnedThreadsOnTop?: boolean;
   readonly workingShelfExpanded?: boolean;
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
   readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
@@ -861,7 +862,12 @@ export function buildThreadListV2Items(input: {
     if (supportsSettlement && thread.settledOverride === "settled" && !hasQueuedMessages) {
       settled.push(thread);
     } else if (thread.pinnedAt != null) {
-      pinned.push(thread);
+      if (input.pinnedThreadsOnTop === false) {
+        if (workingShelfEnabled) working.push(thread);
+        else active.push(thread);
+      } else {
+        pinned.push(thread);
+      }
     } else if (workingShelfEnabled && (input.isWorking ?? isThreadWorking)(thread)) {
       working.push(thread);
     } else {

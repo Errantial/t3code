@@ -44,6 +44,7 @@ import {
 import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { InlineButton } from "../ui/button";
+import { OPEN_SWARM_EVENT } from "./SwarmDialog";
 import { DraftProjectName } from "./DraftProjectName";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 import { TriageDraftHero } from "./TriageDraftHero";
@@ -340,6 +341,25 @@ export function DraftHeroHeadline({
       </Tooltip>
     ) : null;
 
+  const orStartSwarm = (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <InlineButton
+            tone="muted"
+            className="pointer-events-auto"
+            onClick={() => window.dispatchEvent(new Event(OPEN_SWARM_EVENT))}
+          />
+        }
+      >
+        <T>start a swarm</T>
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">
+        <T>Describe an outcome and launch a team of agents</T>
+      </TooltipPopup>
+    </Tooltip>
+  );
+
   if (isScratchDraft && isTriageDraftPrompt) {
     const environment = environments.find(
       (entry) => entry.environmentId === activeProject.environmentId,
@@ -372,8 +392,14 @@ export function DraftHeroHeadline({
         </h1>
       )}
       {scratchWorkspaceRoot === null ? null : (
-        <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
+        <p className="mt-2 flex h-6 w-full items-center justify-center gap-2 text-sm">
           {isScratchDraft ? projectSelector : orStartWithoutProject}
+          {!isScratchDraft && orStartWithoutProject ? (
+            <span aria-hidden className="text-muted-foreground/40">
+              ·
+            </span>
+          ) : null}
+          {orStartSwarm}
         </p>
       )}
     </div>
