@@ -80,7 +80,11 @@ export class InstructionSyncTransaction {
   private readonly changes = new Map<string, Change>();
   private readonly originals = new Map<string, FileContents | null>();
 
-  constructor(private readonly journalPath: string) {}
+  private readonly journalPath: string;
+
+  constructor(journalPath: string) {
+    this.journalPath = journalPath;
+  }
 
   read(path: string): string | null {
     const contents = this.current(path);
