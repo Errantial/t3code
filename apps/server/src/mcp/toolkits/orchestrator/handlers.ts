@@ -199,6 +199,10 @@ const handlers = {
         if (result === undefined) continue;
         yield* registry.value.replaceMember(swarm.id, member.key, {
           ...member,
+          attempt: 0,
+          autoRetry: true,
+          retryAfter: null,
+          lastError: null,
           taskId: result.taskId,
           childThreadId: result.childThreadId,
           status: result.status,
