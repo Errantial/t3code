@@ -25,13 +25,20 @@ import {
   injectMcpAppThemeBootstrap,
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
-import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
+import {
+  AuthFilesystemWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSessionId,
+  ORCHESTRATION_PROTOCOL_HEADER,
+} from "@t3tools/contracts";
 import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
 
+import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerConfig from "./config.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
@@ -255,6 +262,64 @@ describe("browser API CORS", () => {
         }),
       );
       expect(disallowed.headers.get("access-control-allow-origin")).toBeNull();
+    } finally {
+      await dispose();
+    }
+  });
+});
+
+describe("instruction file permissions", () => {
+  it("requires filesystem write access for the library while preserving thread attachments", async () => {
+    const auth = Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+      authenticateHttpRequest: (request) =>
+        Effect.succeed({
+          sessionId: AuthSessionId.make("instructions-test"),
+          subject: "instructions-test",
+          method: "bearer-access-token",
+          scopes: [
+            AuthOrchestrationReadScope,
+            AuthOrchestrationOperateScope,
+            ...(request.headers["x-test-file-access"] === "true" ? [AuthFilesystemWriteScope] : []),
+          ],
+        }),
+    });
+    const routes = Layer.mergeAll(
+      ServerHttp.layerInstructionPutRoute,
+      ServerHttp.layerInstructionSyncRoute,
+      ServerHttp.layerInstructionSyncRemoveRoute,
+      ServerHttp.layerInstructionProfileRoute,
+      ServerHttp.layerInstructionMaterializeRoute,
+      ServerHttp.layerInstructionAttachmentsRoute,
+    ).pipe(
+      Layer.provideMerge(auth),
+      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "http-instructions-test-" })),
+      Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
+    const post = (path: string, body: unknown, fileAccess = false) =>
+      handler(
+        new Request(`http://localhost/api/instructions/${path}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-test-file-access": String(fileAccess),
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    try {
+      for (const path of ["files", "syncs", "syncs/remove", "profile", "materialize"]) {
+        const response = await post(path, {});
+        expect(response.status, path).toBe(403);
+        expect(await response.json()).toMatchObject({
+          requiredPermission: AuthFilesystemWriteScope,
+        });
+      }
+      expect((await post("attachments", { threadId: "thread-1", fileIds: [] })).status).toBe(200);
+      expect(
+        (await post("files", { title: "Review notes", content: "Example" }, true)).status,
+      ).toBe(200);
     } finally {
       await dispose();
     }

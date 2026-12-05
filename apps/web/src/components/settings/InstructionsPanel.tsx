@@ -1,7 +1,11 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthFilesystemWriteScope,
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import { readPreparedConnection } from "~/state/session";
+import { readPreparedConnection, useEnvironmentScope } from "~/state/session";
 import { useEffect, useState } from "react";
 
 import { Button } from "../ui/button";
@@ -85,6 +89,11 @@ const selectClass =
 export function InstructionsPanel(props: { environmentId: EnvironmentId | null }) {
   const gt = useGT();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const canWriteFiles = useEnvironmentScope(props.environmentId, AuthFilesystemWriteScope);
+  const canSaveAttachments = useEnvironmentScope(
+    props.environmentId,
+    AuthOrchestrationOperateScope,
+  );
   const [snapshot, setSnapshot] = useState<InstructionSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -405,7 +414,12 @@ export function InstructionsPanel(props: { environmentId: EnvironmentId | null }
               />
             </label>
             <div className="flex items-center gap-2">
-              <Button type="button" size="sm" onClick={() => void saveFile()}>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!canWriteFiles}
+                onClick={() => void saveFile()}
+              >
                 {draft.id === undefined ? gt`Create` : gt`Save`}
               </Button>
               {draft.revision !== undefined ? (
@@ -434,13 +448,19 @@ claude|project||/repo|CLAUDE.md`}
           <Button
             type="button"
             size="sm"
-            disabled={draft.id === undefined}
+            disabled={!canWriteFiles || draft.id === undefined}
             onClick={() => void saveSync()}
           >
             {gt`Save sync targets`}
           </Button>
           {selectedSync ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => void deleteSync()}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!canWriteFiles}
+              onClick={() => void deleteSync()}
+            >
               {gt`Remove sync`}
             </Button>
           ) : null}
@@ -480,7 +500,7 @@ claude|project||/repo|CLAUDE.md`}
           <Button
             type="button"
             size="sm"
-            disabled={profileProjectId.trim().length === 0}
+            disabled={!canWriteFiles || profileProjectId.trim().length === 0}
             onClick={() => void saveProfile()}
           >
             {gt`Save profile`}
@@ -541,10 +561,22 @@ claude|project||/repo|CLAUDE.md`}
           {gt`Rewrites every sync target from the stored files. Drifted targets stop the run unless you force it. The fleet mirror uses the same conflict rule.`}
         </p>
         <div className="mt-3 flex items-center gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => void materialize(false)}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!canWriteFiles}
+            onClick={() => void materialize(false)}
+          >
             {gt`Materialize`}
           </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => void materialize(true)}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!canWriteFiles}
+            onClick={() => void materialize(true)}
+          >
             {gt`Force materialize`}
           </Button>
         </div>
@@ -569,7 +601,7 @@ claude|project||/repo|CLAUDE.md`}
           <Button
             type="button"
             size="sm"
-            disabled={threadId.trim().length === 0}
+            disabled={!canSaveAttachments || threadId.trim().length === 0}
             onClick={() => void saveThread()}
           >
             {gt`Save attachments`}

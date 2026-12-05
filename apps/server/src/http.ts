@@ -1,5 +1,7 @@
 import * as Mime from "effect/http/Mime";
 import {
+  type AuthEnvironmentScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
@@ -377,9 +379,7 @@ function resolveDevRedirectUrl(devUrl: URL, requestUrl: URL): string {
 
 const authenticateRawRouteWithScope =
   /* Request instrumentation already owns the span; keep this helper in that context. */
-  Effect.fnUntraced(function* (
-    scope: typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope,
-  ) {
+  Effect.fnUntraced(function* (scope: AuthEnvironmentScope) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const session = yield* serverAuth.authenticateHttpRequest(request).pipe(
@@ -933,7 +933,7 @@ export const layerInstructionPutRoute = HttpRouter.add(
   "POST",
   "/api/instructions/files",
   Effect.gen(function* () {
-    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    yield* authenticateRawRouteWithScope(AuthFilesystemWriteScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
     const body = decodeInstructionFileBody(yield* request.json);
     if (Option.isNone(body))
@@ -972,7 +972,7 @@ export const layerInstructionSyncRoute = HttpRouter.add(
   "POST",
   "/api/instructions/syncs",
   Effect.gen(function* () {
-    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    yield* authenticateRawRouteWithScope(AuthFilesystemWriteScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
     const body = decodeInstructionSyncBody(yield* request.json);
     if (Option.isNone(body))
@@ -1015,7 +1015,7 @@ export const layerInstructionSyncRemoveRoute = HttpRouter.add(
   "POST",
   "/api/instructions/syncs/remove",
   Effect.gen(function* () {
-    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    yield* authenticateRawRouteWithScope(AuthFilesystemWriteScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
     const body = decodeInstructionSyncRemoveBody(yield* request.json);
     if (Option.isNone(body))
@@ -1045,7 +1045,7 @@ export const layerInstructionProfileRoute = HttpRouter.add(
   "POST",
   "/api/instructions/profile",
   Effect.gen(function* () {
-    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    yield* authenticateRawRouteWithScope(AuthFilesystemWriteScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
     const body = (yield* request.json) as unknown as Parameters<InstructionStore["setProfile"]>[0];
     const store = yield* instructionStore;
@@ -1057,7 +1057,7 @@ export const layerInstructionMaterializeRoute = HttpRouter.add(
   "POST",
   "/api/instructions/materialize",
   Effect.gen(function* () {
-    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    yield* authenticateRawRouteWithScope(AuthFilesystemWriteScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
     const body = (yield* request.json) as { readonly force?: boolean };
     const store = yield* instructionStore;
