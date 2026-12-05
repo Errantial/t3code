@@ -51,7 +51,7 @@ const make = Effect.gen(function* () {
       : EnvironmentId.make("local");
 
   const scopeFor = (
-    run: OrchestrationV2Run,
+    run: Pick<OrchestrationV2Run, "threadId" | "providerInstanceId">,
     swarmId: string,
     issuedAt: number,
   ): McpInvocationScope => ({
@@ -106,13 +106,17 @@ const make = Effect.gen(function* () {
                   Effect.orElseSucceed(() => undefined),
                 );
           if (turnsUsed === undefined) continue;
+          const overBudgetChild =
+            swarm.maxTurns !== null && turnsUsed > swarm.maxTurns ? member.childThreadId : null;
           const effectiveLive =
-            liveStatus ??
-            (member.status === "running" || member.status === "pending"
-              ? member.childThreadId === null
-                ? "failed"
-                : yield* childStatus(member.childThreadId)
-              : undefined);
+            overBudgetChild !== null
+              ? yield* childStatus(overBudgetChild)
+              : (liveStatus ??
+                (member.status === "running" || member.status === "pending"
+                  ? member.childThreadId === null
+                    ? "failed"
+                    : yield* childStatus(member.childThreadId)
+                  : undefined));
           const decision = decideSwarmMember({
             status: member.status,
             liveStatus: effectiveLive,
@@ -149,11 +153,18 @@ const make = Effect.gen(function* () {
             });
             continue;
           }
-          if (activeRun === undefined) continue;
-          const scope = scopeFor(activeRun, swarm.id, now);
           if (decision.kind === "stop") {
+            if (member.taskId === null) continue;
+            const architectScope = scopeFor(
+              {
+                threadId: architect.thread.id,
+                providerInstanceId: architect.thread.modelSelection.instanceId,
+              },
+              swarm.id,
+              now,
+            );
             const cancelled = yield* orchestrator
-              .cancelTask(scope, {
+              .cancelTask(architectScope, {
                 taskId: member.taskId as never,
                 reason: decision.reason,
               })
@@ -169,8 +180,9 @@ const make = Effect.gen(function* () {
             }
             continue;
           }
+          if (activeRun === undefined) continue;
           const retry = yield* orchestrator
-            .delegateTask(scope, {
+            .delegateTask(scopeFor(activeRun, swarm.id, now), {
               task: member.task,
               title: member.title,
               mode: "async",
