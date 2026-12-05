@@ -1497,6 +1497,16 @@ function OpenCommandPaletteDialog(props: {
     }
 
     actionItems.push({
+      kind: "submenu",
+      value: "action:new-thread-in",
+      searchTerms: ["new thread", "project", "pick", "choose", "select"],
+      title: gt`New thread in...`,
+      icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+      addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
+      groups: [{ value: NEW_THREAD_IN_GROUP, label: gt`Projects`, items: projectThreadItems }],
+    });
+
+    actionItems.push({
       kind: "action",
       value: "action:start-swarm",
       searchTerms: ["swarm", "agents", "team", "parallel", "launch"],
@@ -1505,16 +1515,6 @@ function OpenCommandPaletteDialog(props: {
       run: async () => {
         window.dispatchEvent(new Event(OPEN_SWARM_EVENT));
       },
-    });
-
-    actionItems.push({
-      kind: "submenu",
-      value: "action:new-thread-in",
-      searchTerms: ["new thread", "project", "pick", "choose", "select"],
-      title: gt`New thread in...`,
-      icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
-      addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
-      groups: [{ value: NEW_THREAD_IN_GROUP, label: gt`Projects`, items: projectThreadItems }],
     });
   }
 
