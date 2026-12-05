@@ -923,9 +923,16 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
 it.effect("search names the calling thread, so an agent can tell its own match apart", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
-    const search = (invocation: McpInvocationContext.McpInvocationScope) =>
+    const search = (invocation: McpInvocationContext.McpInvocationScope, environments?: "all") =>
       server
-        .callTool({ name: "t3_thread_search", arguments: { query: "release notes" } })
+        .callTool({
+          name: "t3_thread_search",
+          arguments: {
+            query: "release notes",
+            ...(environments === undefined ? {} : { environments }),
+            limit: 3,
+          },
+        })
         .pipe(
           Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
           Effect.provideService(McpSchema.McpServerClient, client),
@@ -939,6 +946,15 @@ it.effect("search names the calling thread, so an agent can tell its own match a
 
     const fromClient = yield* search(clientScope("auto"));
     expect(fromClient.structuredContent).toMatchObject({ currentThreadId: null });
+
+    const linked = yield* search(scope, "all");
+    expect(linked.structuredContent).toMatchObject({
+      matches: [
+        { threadId },
+        { environmentId: "search-peer-one" },
+        { environmentId: "search-peer-two" },
+      ],
+    });
 
     // A linked environment on an older version answers without the field.
     const fromOlderPeer = yield* decodeThreadSearchResult({ matches: [] });
@@ -966,7 +982,32 @@ it.effect("search names the calling thread, so an agent can tell its own match a
           }),
         ),
         Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
-        Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+        Layer.provide(
+          Layer.mock(PeerForwarding.PeerForwarding)({
+            links: () =>
+              Effect.succeed({
+                environmentId: scope.environmentId,
+                notListed: "",
+                links: ["search-peer-one", "search-peer-two"].map((id) => ({
+                  environmentId: EnvironmentId.make(id),
+                  label: id,
+                  access: "read-only" as const,
+                  status: "reachable" as const,
+                  expiresAt: "2026-12-06T00:00:00.000Z",
+                  lastError: null,
+                })),
+              }),
+            call: (_scope, _tool, environmentId) =>
+              Effect.succeed({
+                matches: Array.from({ length: 3 }, (_, index) => ({
+                  threadId: ThreadId.make(`${environmentId}-thread-${index}`),
+                  projectId: ProjectId.make("project:mcp-test"),
+                  title: "Peer release notes",
+                  source: "title" as const,
+                })),
+              } as never),
+          }),
+        ),
         Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
         Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
       ),
