@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
@@ -227,8 +228,41 @@ it.effect("uses the configured environment identity for instruction targets", ()
     assert.isTrue(yield* fs.exists(devTarget));
     assert.isFalse(yield* fs.exists(oldTarget));
   }).pipe(
-    Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "instruction-identity-" })),
-    Effect.provide(NodeCrypto.layer),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "instruction-identity-" }).pipe(
+        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
   ),
+);
+
+it.effect("reconciles owned files when a change moves an instruction out of its profile", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "instruction-profile-move-" });
+    const store = new InstructionStore(root, root);
+    const file = store.putFile({
+      scope: "project",
+      projectId: "source",
+      title: "Rules",
+      content: "Managed rules",
+    });
+    const owned = path.join(root, "AGENTS.md");
+    const edited = path.join(root, "CLAUDE.md");
+    store.setSync({
+      fileId: file.id,
+      targets: [owned, edited].map((path) => ({ provider: "custom", scope: "project", path })),
+    });
+    store.setProfile({ projectId: "excluded", mode: "shared", shared: [], environments: {} });
+    yield* fs.writeFileString(edited, "Local changes");
+
+    store.putFile({ ...file, projectId: "excluded" });
+    assert.isFalse(yield* fs.exists(owned));
+    assert.equal(yield* fs.readFileString(edited), "Local changes");
+
+    store.putFile({ ...file, projectId: "source" });
+    assert.include(yield* fs.readFileString(owned), "Managed rules");
+    assert.equal(yield* fs.readFileString(edited), "Local changes");
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

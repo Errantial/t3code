@@ -455,7 +455,18 @@ export class InstructionStore {
         ? [...index.files, file]
         : index.files.map((candidate) => (candidate.id === file.id ? file : candidate));
     const next: StoreIndex = { ...index, files, written: structuredClone(index.written) };
-    this.commit(next, (transaction) => this.materialize(next, transaction, file));
+    this.commit(next, (transaction) => {
+      if (this.profileIncludes(next, file)) {
+        this.materialize(next, transaction, file);
+      } else {
+        this.removeWrittenPaths(
+          next,
+          transaction,
+          file.id,
+          Object.keys(next.written[file.id] ?? {}),
+        );
+      }
+    });
     return file;
   }
 
