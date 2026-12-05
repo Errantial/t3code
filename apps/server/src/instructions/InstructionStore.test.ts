@@ -1,9 +1,12 @@
 import { assert, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import * as ServerConfig from "../config.ts";
+import * as InstructionService from "./InstructionService.ts";
 import { InstructionStore } from "./InstructionStore.ts";
 
 it.effect("stores a per-environment profile and filters unknown file ids", () =>
@@ -191,4 +194,41 @@ it.effect("rolls back an interrupted sync when a new store opens", () =>
     assert.equal(yield* fileSystem.readFileString(target), before);
     assert.isFalse(yield* fileSystem.exists(journal));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("uses the configured environment identity for instruction targets", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const environmentIdPath = path.join(config.baseDir, "dev", "environment-id");
+    const oldPath = path.join(config.baseDir, "userdata", "environment-id");
+    for (const [file, id] of [
+      [environmentIdPath, "dev-id"],
+      [oldPath, "previous-id"],
+    ] as const) {
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      yield* fs.writeFileString(file, id);
+    }
+    const { store } = yield* InstructionService.InstructionService.pipe(
+      Effect.provide(InstructionService.layer),
+      Effect.provideService(ServerConfig.ServerConfig, { ...config, environmentIdPath }),
+    );
+    const file = store.putFile({ title: "Development rules", content: "development" });
+    const devTarget = path.join(config.baseDir, "for-development.md");
+    const oldTarget = path.join(config.baseDir, "for-previous.md");
+    store.setSync({
+      fileId: file.id,
+      targets: [
+        { provider: "custom", scope: "project", environmentId: "dev-id", path: devTarget },
+        { provider: "custom", scope: "project", environmentId: "previous-id", path: oldTarget },
+      ],
+    });
+    assert.isTrue(yield* fs.exists(devTarget));
+    assert.isFalse(yield* fs.exists(oldTarget));
+  }).pipe(
+    Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "instruction-identity-" })),
+    Effect.provide(NodeCrypto.layer),
+    Effect.provide(NodeServices.layer),
+  ),
 );

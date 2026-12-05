@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { type InstructionStore, instructionStoreFor } from "./InstructionStore.ts";
 
 export class InstructionService extends Context.Service<
@@ -16,8 +17,10 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
+    const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+    const environmentId = yield* identity.getEnvironmentId;
     return InstructionService.of({
-      store: instructionStoreFor(path.join(config.baseDir, "instructions")),
+      store: instructionStoreFor(path.join(config.baseDir, "instructions"), environmentId),
     });
   }),
-);
+).pipe(Layer.provide(ServerEnvironment.layerIdentity));

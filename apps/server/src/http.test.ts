@@ -30,6 +30,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSessionId,
+  EnvironmentId,
   ORCHESTRATION_PROTOCOL_HEADER,
 } from "@t3tools/contracts";
 import {
@@ -40,6 +41,7 @@ import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
 
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerConfig from "./config.ts";
+import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -292,7 +294,14 @@ describe("instruction file permissions", () => {
       ServerHttp.layerInstructionAttachmentsRoute,
     ).pipe(
       Layer.provideMerge(auth),
-      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "http-instructions-test-" })),
+      Layer.provideMerge(
+        Layer.mock(ServerEnvironment.ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("instructions-test")),
+        }),
+      ),
+      Layer.provideMerge(
+        ServerConfig.layerTest(process.cwd(), { prefix: "http-instructions-test-" }),
+      ),
       Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
     );
     const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });

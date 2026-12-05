@@ -555,18 +555,15 @@ export class InstructionStore {
   }
 }
 
-const storesByRoot = new Map<string, InstructionStore>();
+const storesByIdentity = new Map<string, InstructionStore>();
 
-/** One store per root, so HTTP, MCP and turn delivery see the same cached index. */
-export const instructionStoreFor = (root: string): InstructionStore => {
-  let store = storesByRoot.get(root);
+/** HTTP, MCP and turn delivery share an index cache for the same server identity. */
+export const instructionStoreFor = (root: string, environmentId: string): InstructionStore => {
+  const key = JSON.stringify([root, environmentId]);
+  let store = storesByIdentity.get(key);
   if (store === undefined) {
-    const idPath = NodePath.join(root, "..", "userdata", "environment-id");
-    const environmentId = NodeFS.existsSync(idPath)
-      ? NodeFS.readFileSync(idPath, "utf8").trim() || undefined
-      : undefined;
     store = new InstructionStore(root, undefined, environmentId);
-    storesByRoot.set(root, store);
+    storesByIdentity.set(key, store);
   }
   return store;
 };

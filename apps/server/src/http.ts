@@ -916,7 +916,9 @@ const decodeInstructionSyncRemoveBody = Schema.decodeUnknownOption(InstructionSy
 const instructionStore = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
-  return instructionStoreFor(path.join(config.baseDir, "instructions"));
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const environmentId = yield* environment.getEnvironmentId;
+  return instructionStoreFor(path.join(config.baseDir, "instructions"), environmentId);
 });
 
 export const layerInstructionGetRoute = HttpRouter.add(
