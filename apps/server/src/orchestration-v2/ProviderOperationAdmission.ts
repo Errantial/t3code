@@ -50,6 +50,8 @@ export class ProviderOperationAdmission extends Context.Service<
       readonly supportedConcurrency: number;
       readonly operationId: string;
       readonly ownerKey: string;
+      readonly closed?: Deferred.Deferred<void>;
+      readonly onAcquired?: (lease: ProviderOperationAdmissionLease) => Effect.Effect<void>;
     }) => Effect.Effect<ProviderOperationAdmissionLease>;
   }
 >()("t3/orchestration-v2/ProviderOperationAdmission") {}
@@ -158,12 +160,18 @@ export const make = Effect.gen(function* () {
           { discard: true },
         );
         if (!admission.admitted) {
-          yield* restore(Deferred.await(ready)).pipe(
-            Effect.onInterrupt(() => cancelWaiter(input.key, input.operationId)),
-          );
+          const available = Deferred.await(ready);
+          yield* restore(
+            input.closed === undefined
+              ? available
+              : Effect.raceFirst(
+                  available,
+                  Deferred.await(input.closed).pipe(Effect.andThen(Effect.interrupt)),
+                ),
+          ).pipe(Effect.onInterrupt(() => cancelWaiter(input.key, input.operationId)));
         }
         let released = false;
-        return {
+        const lease = {
           // A duplicate acquisition shares the original lease; releasing the duplicate must
           // not free capacity the original operation still holds.
           release: Effect.suspend(() => {
@@ -172,6 +180,17 @@ export const make = Effect.gen(function* () {
             return releaseOperation(input.key, input.operationId);
           }),
         };
+        if (input.closed !== undefined && (yield* Deferred.isDone(input.closed))) {
+          yield* lease.release;
+          return yield* Effect.interrupt;
+        }
+        // Once admitted, register the lease before restoring the caller's interruptibility.
+        if (input.onAcquired !== undefined) {
+          yield* input
+            .onAcquired(lease)
+            .pipe(Effect.onExit((exit) => (exit._tag === "Failure" ? lease.release : Effect.void)));
+        }
+        return lease;
       }),
     ),
   );

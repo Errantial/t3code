@@ -209,3 +209,41 @@ it.effect("a duplicate acquisition shares the original lease", () =>
     yield* otherLease.release;
   }),
 );
+
+it.effect("registers the lease before a queued acquisition can be interrupted at handoff", () =>
+  Effect.gen(function* () {
+    const admission = yield* ProviderOperationAdmission.make;
+    const request = (id: string) => ({
+      key: "driver:handoff",
+      supportedConcurrency: 1,
+      operationId: id,
+      ownerKey: id,
+    });
+    const first = yield* admission.acquire(request("first"));
+    const registered =
+      yield* Deferred.make<ProviderOperationAdmission.ProviderOperationAdmissionLease>();
+    const finish = yield* Deferred.make<void>();
+    const queued = yield* admission
+      .acquire({
+        ...request("queued"),
+        onAcquired: (lease) =>
+          Deferred.succeed(registered, lease).pipe(Effect.andThen(Deferred.await(finish))),
+      })
+      .pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() =>
+          Deferred.await(registered).pipe(Effect.flatMap((lease) => lease.release)),
+        ),
+        Effect.forkChild({ startImmediately: true }),
+      );
+    yield* first.release;
+    yield* Deferred.await(registered);
+    const interrupt = yield* Fiber.interrupt(queued).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Deferred.succeed(finish, undefined);
+    yield* Fiber.join(interrupt);
+    const next = yield* admission.acquire(request("next"));
+    yield* next.release;
+  }),
+);
