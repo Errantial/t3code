@@ -258,7 +258,7 @@ const SwarmStatusTool = Tool.make("swarm_status", {
         title: Schema.NullOr(Schema.String),
         status: Schema.String,
         childThreadId: Schema.NullOr(ThreadId),
-        providerInstanceId: ProviderInstanceId,
+        providerInstanceId: Schema.NullOr(ProviderInstanceId),
         model: Schema.NullOr(Schema.String),
         attempt: Schema.Number,
         maxAttempts: Schema.Number,

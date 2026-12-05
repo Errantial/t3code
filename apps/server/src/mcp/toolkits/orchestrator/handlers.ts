@@ -2,6 +2,7 @@ import {
   type OrchestratorMcpCreateSwarmResult,
   type OrchestratorMcpSwarmMemberFailure,
   OrchestratorMcpFailure,
+  ProviderInstanceId,
 } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -72,6 +73,12 @@ const handlers = {
               (swarm) => swarm.requestKey === requestKey,
             );
       if (existing?.creationResult !== undefined) return existing.creationResult;
+      if (existing?.creationCancelled === true) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "This swarm was cancelled during creation.",
+        });
+      }
       const record =
         existing ??
         (store === undefined
@@ -376,21 +383,22 @@ const handlers = {
       const live = new Map(subagents.map((member) => [member.id, member]));
       const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
       const records = registry._tag === "Some" ? yield* registry.value.listForThread(threadId) : [];
-      if (records.length > 0) {
-        const latest = records.toSorted((left, right) =>
-          right.createdAt.localeCompare(left.createdAt),
-        )[0]!;
+      const latest = records
+        .filter((record) => record.creationResult !== undefined || record.requestKey === undefined)
+        .toSorted((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+      if (latest !== undefined) {
         return {
           threadId,
           members: latest.members.map((member) => {
             const current = member.taskId === null ? undefined : live.get(member.taskId as never);
+            const providerInstanceId = current?.providerInstanceId ?? member.providerInstanceId;
             return {
               taskId: (member.taskId ?? member.key) as never,
               title: member.title,
               status: current?.status ?? member.status,
               childThreadId: (current?.childThreadId ?? member.childThreadId) as never,
-              providerInstanceId: (current?.providerInstanceId ??
-                member.providerInstanceId) as never,
+              providerInstanceId:
+                providerInstanceId === "" ? null : ProviderInstanceId.make(providerInstanceId),
               model: current?.model ?? member.model,
               attempt: member.attempt ?? 0,
               maxAttempts: member.maxAttempts ?? 3,
@@ -456,14 +464,20 @@ const handlers = {
           wantedTask(member.id) &&
           (member.status === "running" || member.status === "pending"),
       );
+      const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
+      const swarms = registry._tag === "Some" ? yield* registry.value.listForThread(threadId) : [];
+      if (registry._tag === "Some" && wanted.size === 0) {
+        for (const swarm of swarms) {
+          if (swarm.creationInput === undefined || swarm.creationCancelled === true) continue;
+          yield* registry.value.replace({ ...swarm, creationCancelled: true });
+        }
+      }
       const cancelled: Array<(typeof candidates)[number]["id"]> = [];
       for (const member of candidates) {
         yield* service.cancelTask(scope, { taskId: member.id });
         cancelled.push(member.id);
       }
-      const registry = yield* Effect.serviceOption(SwarmRegistry.SwarmRegistry);
       if (registry._tag === "Some") {
-        const swarms = yield* registry.value.listForThread(threadId);
         for (const swarm of swarms) {
           for (const member of swarm.members) {
             if (!wantedTask(member.taskId)) continue;

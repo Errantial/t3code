@@ -48,6 +48,7 @@ export interface SwarmRecord {
   readonly maxTurns: number | null;
   readonly requestKey?: string;
   readonly creationInput?: OrchestratorMcpCreateSwarmInput;
+  readonly creationCancelled?: boolean;
   readonly creationResult?: OrchestratorMcpCreateSwarmResult;
   readonly members: ReadonlyArray<SwarmMemberRecord>;
 }
