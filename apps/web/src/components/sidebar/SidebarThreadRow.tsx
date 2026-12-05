@@ -1614,6 +1614,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "terminals":
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":
+        if (swarmBadge === null) return subagentsBadge;
+        if (subagentsBadge === null) return swarmBadge;
         return (
           <>
             {swarmBadge}
