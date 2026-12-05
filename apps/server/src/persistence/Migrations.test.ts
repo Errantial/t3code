@@ -16,6 +16,8 @@ import {
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
+import Migration0127 from "./Migrations/127_ProjectionProjectsEnvironmentRoots.ts";
+import Migration0128 from "./Migrations/128_ForkSwarms.ts";
 
 import { migrationManifest, runMigrations } from "./Migrations.ts";
 
@@ -334,5 +336,19 @@ it.effect("upgrades a v1.2.2 fork database whose trailing ids main reused", () =
       '{"environment-peer":"D:\\\\work\\\\fleet"}',
     );
     assert.deepStrictEqual(yield* runMigrations(), []);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect("fork migrations 127 and 128 can run again on an upgraded database", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations();
+    yield* sql`INSERT INTO fork_swarms (id, architect_thread_id, record_json) VALUES ('s1', 't1', '{}')`;
+    for (const [id, migration] of [[127, Migration0127], [128, Migration0128]] as const) {
+      const exit = yield* Effect.exit(migration);
+      assert.isTrue(Exit.isSuccess(exit), `migration ${id} should be idempotent`);
+    }
+    const rows = yield* sql<{ readonly id: string }>`SELECT id FROM fork_swarms`;
+    assert.deepStrictEqual(rows.map((row) => row.id), ["s1"]);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
