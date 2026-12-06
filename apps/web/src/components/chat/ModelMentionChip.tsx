@@ -8,11 +8,13 @@ import { brandProviderInstanceEntries, deriveProviderInstanceEntries } from "~/p
 import { serverEnvironment } from "~/state/server";
 import { contextChipAccentWithHueOf } from "~/themePalette";
 import { ContextChipPopover } from "../contextChipParts";
+import { resolveModelBrand, type ModelBrand } from "./modelBrand";
 import { ProviderInstanceIcon, providerLogoColor } from "./ProviderInstanceIcon";
 import { getDisplayModelName } from "./providerIconUtils";
 
 interface ModelMentionPresentation {
   readonly label: string;
+  readonly brand: ModelBrand | null;
   readonly providerLabel: string;
   readonly driverKind: ProviderDriverKind;
   readonly providerDisplayName: string;
@@ -23,6 +25,7 @@ interface ModelMentionPresentation {
 function presentationsEqual(left: ModelMentionPresentation, right: ModelMentionPresentation) {
   return (
     left.label === right.label &&
+    left.brand === right.brand &&
     left.providerLabel === right.providerLabel &&
     left.driverKind === right.driverKind &&
     left.providerDisplayName === right.providerDisplayName &&
@@ -47,6 +50,7 @@ const modelMentionPresentationAtom = Atom.family((key: string) =>
     if (!entry) return null;
     const next: ModelMentionPresentation = {
       label: getDisplayModelName(option),
+      brand: resolveModelBrand(option),
       providerLabel: option.subProvider ?? entry.displayName,
       driverKind: entry.driverKind,
       providerDisplayName: entry.displayName,
@@ -105,6 +109,7 @@ export function ModelMentionChip(props: {
       accent={accent}
       icon={
         <ProviderInstanceIcon
+          modelBrand={presentation.brand}
           driverKind={presentation.driverKind}
           displayName={presentation.providerDisplayName}
           acpRegistryAgentId={presentation.acpRegistryAgentId}

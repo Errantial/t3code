@@ -7,18 +7,33 @@ import {
 } from "@t3tools/client-runtime/state/provider-instance-display";
 
 import { ProviderDriverKind } from "@t3tools/contracts";
+import { xaiIcon } from "@t3tools/client-runtime/provider-clients";
 import {
   AnthropicIcon,
   AntigravityIcon,
   ClaudeAI,
-  Icon,
+  DeepSeekIcon,
+  GeminiIcon,
+  HunyuanIcon,
+  type Icon,
+  KimiIcon,
+  LiquidIcon,
+  LongCatIcon,
+  MetaIcon,
+  MiniMaxIcon,
+  MiMoIcon,
+  MistralIcon,
   OllamaIcon,
   OpenAI,
   OpenRouterIcon,
+  QwenIcon,
+  StepFunIcon,
+  ZaiIcon,
 } from "../Icons";
 
 import { cn } from "~/lib/utils";
 import { providerClients } from "../settings/providerDriverMeta";
+import type { ModelBrand } from "./modelBrand";
 import { ProviderPackageIcon } from "./ProviderPackageIcon";
 import {
   AcpRegistryAgentIcon,
@@ -35,6 +50,33 @@ const PROVIDER_ICON_BY_PROVIDER: Partial<Record<ProviderDriverKind, Icon>> = {
   [ProviderDriverKind.make("anthropic")]: AnthropicIcon,
   [ProviderDriverKind.make("openrouter")]: OpenRouterIcon,
   [ProviderDriverKind.make("ollama")]: OllamaIcon,
+};
+
+const MODEL_BRAND_ICONS: Record<ModelBrand, Icon> = {
+  openai: OpenAI,
+  anthropic: ClaudeAI,
+  gemini: GeminiIcon,
+  deepseek: DeepSeekIcon,
+  kimi: KimiIcon,
+  qwen: QwenIcon,
+  zai: ZaiIcon,
+  minimax: MiniMaxIcon,
+  xai: (props) => <ProviderPackageIcon icon={xaiIcon} {...props} />,
+  mimo: MiMoIcon,
+  longcat: LongCatIcon,
+  stepfun: StepFunIcon,
+  hunyuan: HunyuanIcon,
+  liquid: LiquidIcon,
+  mistral: MistralIcon,
+  meta: MetaIcon,
+};
+
+const INSTANCE_BRANDS: Partial<Record<ProviderDriverKind, ModelBrand>> = {
+  [ProviderDriverKind.make("codex")]: "openai",
+  [ProviderDriverKind.make("openai")]: "openai",
+  [ProviderDriverKind.make("claudeAgent")]: "anthropic",
+  [ProviderDriverKind.make("anthropic")]: "anthropic",
+  [ProviderDriverKind.make("grok")]: "xai",
 };
 
 const PROVIDER_TEXT_COLOR_BY_PROVIDER: Partial<Record<ProviderDriverKind, string>> = {
@@ -89,6 +131,7 @@ export function resolveProviderInstanceAcpRegistryIconUrl(input: {
 export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   driverKind: ProviderDriverKind;
   displayName: string;
+  modelBrand?: ModelBrand | null | undefined;
   accentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
@@ -111,7 +154,13 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       } as CSSProperties)
     : undefined;
   const badgeContent = props.badgeContent ?? "initials";
+  const modelBrand = props.modelBrand;
+  const BrandIcon =
+    modelBrand && modelBrand !== INSTANCE_BRANDS[props.driverKind]
+      ? MODEL_BRAND_ICONS[modelBrand]
+      : null;
   const iconClassName = cn(props.size === "compact" && "size-3.5", props.iconClassName);
+  const providerIconClassName = BrandIcon ? "size-2" : iconClassName;
   const isAcpRegistry = props.driverKind === "acpRegistry";
   // A custom OpenAI-compatible endpoint has no brand: show its name, marked with the protocol.
   const isCustomEndpoint = props.driverKind === "openaiCompatible";
@@ -121,63 +170,85 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
     iconUrl: props.acpRegistryIconUrl,
   });
 
+  const providerIcon = isAcpRegistry ? (
+    <AcpRegistryAgentIcon
+      className={cn("size-5 rounded-none bg-transparent", providerIconClassName)}
+      fallbackClassName="size-full"
+      icon={acpRegistryIconUrl}
+    />
+  ) : isCustomEndpoint ? (
+    // The tile is a size container: below ~18px it keeps one letter and drops the mark.
+    <span
+      className={cn(
+        "@container relative flex size-5 shrink-0 items-center justify-center rounded-md border bg-card text-4xs font-semibold leading-none text-foreground",
+        providerIconClassName,
+      )}
+      aria-hidden
+    >
+      {Array.from(providerInstanceInitials(props.displayName))[0]}
+      <span className="@max-[1.1rem]:hidden">
+        {Array.from(providerInstanceInitials(props.displayName)).slice(1).join("")}
+      </span>
+      <span
+        className={cn(
+          "pointer-events-none absolute right-[-0.3125rem] bottom-[-0.3125rem] z-10 flex size-3 items-center justify-center rounded-full border bg-card text-foreground shadow-sm @max-[1.1rem]:hidden",
+          props.badgeClassName,
+        )}
+        style={{ borderColor: indicatorBackground }}
+      >
+        <OpenAI className="size-2" />
+      </span>
+    </span>
+  ) : packageIcon ? (
+    <ProviderPackageIcon
+      icon={packageIcon}
+      className={cn("size-5 shrink-0", providerIconClassName)}
+      aria-hidden
+    />
+  ) : Icon ? (
+    <Icon className={cn("size-5 shrink-0", providerIconClassName)} aria-hidden />
+  ) : (
+    <span
+      className={cn(
+        "inline-flex items-center justify-center font-semibold leading-none",
+        BrandIcon ? "text-5xs" : "text-3xs",
+        providerIconClassName,
+      )}
+    >
+      {providerInstanceInitials(props.displayName)}
+    </span>
+  );
+
   return (
     <span
       className={cn(
         "relative isolate z-30 inline-flex shrink-0 items-center justify-center overflow-visible",
         props.className,
+        BrandIcon && "box-content pr-2",
       )}
       style={accentStyle}
       data-provider-accent-color={accentColor}
     >
-      {isAcpRegistry ? (
-        <AcpRegistryAgentIcon
-          className={cn("size-5 rounded-none bg-transparent", iconClassName)}
-          fallbackClassName="size-full"
-          icon={acpRegistryIconUrl}
-        />
-      ) : isCustomEndpoint ? (
-        // The tile is a size container: below ~18px it keeps one letter and drops the mark.
-        <span
-          className={cn(
-            "@container relative flex size-5 shrink-0 items-center justify-center rounded-md border bg-card text-4xs font-semibold leading-none text-foreground",
-            iconClassName,
-          )}
-          aria-hidden
-        >
-          {Array.from(providerInstanceInitials(props.displayName))[0]}
-          <span className="@max-[1.1rem]:hidden">
-            {Array.from(providerInstanceInitials(props.displayName)).slice(1).join("")}
-          </span>
+      {BrandIcon ? (
+        <>
+          <BrandIcon
+            className={cn("size-5 shrink-0", iconClassName)}
+            data-model-brand={modelBrand}
+            aria-hidden
+          />
           <span
-            className={cn(
-              "pointer-events-none absolute right-[-0.3125rem] bottom-[-0.3125rem] z-10 flex size-3 items-center justify-center rounded-full border bg-card text-foreground shadow-sm @max-[1.1rem]:hidden",
-              props.badgeClassName,
-            )}
+            className="pointer-events-none absolute bottom-[-0.25rem] right-0 z-10 flex size-3 items-center justify-center rounded-full border bg-card text-foreground shadow-sm [&_svg]:size-2!"
             style={{ borderColor: indicatorBackground }}
+            data-model-provider-badge={props.driverKind}
+            aria-hidden
           >
-            <OpenAI className="size-2" />
+            {providerIcon}
           </span>
-        </span>
-      ) : packageIcon ? (
-        <ProviderPackageIcon
-          icon={packageIcon}
-          className={cn("size-5 shrink-0", iconClassName)}
-          aria-hidden
-        />
-      ) : Icon ? (
-        <Icon className={cn("size-5 shrink-0", iconClassName)} aria-hidden />
+        </>
       ) : (
-        <span
-          className={cn(
-            "inline-flex items-center justify-center text-3xs font-semibold leading-none",
-            iconClassName,
-          )}
-        >
-          {providerInstanceInitials(props.displayName)}
-        </span>
+        providerIcon
       )}
-      {isCustomEndpoint ? null : props.showBadge ? (
+      {props.showBadge && (!isCustomEndpoint || BrandIcon) ? (
         <span
           className={cn(
             "pointer-events-none absolute right-0 bottom-0 z-10 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border px-0.5 text-4xs font-semibold leading-none shadow-sm",
@@ -187,6 +258,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
             props.size === "compact" &&
               "right-[-0.1875rem] bottom-[-0.1875rem] h-3 min-w-3 px-0.5 text-5xs",
             props.badgeClassName,
+            BrandIcon && "top-[-0.25rem] right-0 bottom-auto h-3 min-w-3 px-0.5 text-5xs",
           )}
           style={{ borderColor: indicatorBackground }}
           aria-hidden

@@ -387,3 +387,112 @@ it("opens the next provider's tooltip at once while moving down the picker sideb
   await act(() => vi.advanceTimersByTime(1));
   expect(second.element()).toHaveAttribute("data-popup-open");
 });
+
+it("shows model maker marks with the provider badge across picker tabs and the single-model trigger", async () => {
+  const gpt = "cliproxy/gpt-6.2-sol";
+  const unknown = "cliproxy/rl/ergo-1.0";
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId: ProviderInstanceId.make("opencode"),
+      driver: ProviderDriverKind.make("opencode"),
+      displayName: "OpenCode",
+      accentColor: "#4285f4",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [
+        { slug: gpt, name: "GPT 6.2", isCustom: false, capabilities: {} },
+        { slug: unknown, name: "Ergo 1.0", isCustom: false, capabilities: {} },
+      ],
+      slashCommands: [],
+      skills: [],
+    },
+    {
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [{ slug: "gpt-native", name: "GPT native", isCustom: false, capabilities: {} }],
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const instanceId = entries[0]!.instanceId;
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    favorites: [{ provider: instanceId, model: gpt }],
+  });
+  using _settings = {
+    [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS),
+  };
+  const options = new Map(entries.map((entry) => [entry.instanceId, entry.models]));
+  function Picker() {
+    const [selection, setSelection] = useState({ instanceId, model: gpt });
+    return (
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={selection.instanceId}
+        model={selection.model}
+        lockedProvider={null}
+        instanceEntries={entries}
+        modelOptionsByInstance={options}
+        triggerAriaLabel="Choose model"
+        onInstanceModelChange={(instanceId, model) => setSelection({ instanceId, model })}
+      />
+    );
+  }
+  function expectBrandedIcon(element: Element) {
+    expect(element.querySelector('[data-model-brand="openai"]')).toHaveAttribute(
+      "viewBox",
+      "100 100 411 411",
+    );
+    expect(
+      element.querySelector('[data-model-provider-badge="opencode"] [data-provider-package-icon]'),
+    ).toHaveAttribute("viewBox", "0 0 32 40");
+    expect(element.querySelector('[data-provider-accent-color="#4285f4"]')).toHaveTextContent("OC");
+  }
+  function expectProviderIcon(element: Element) {
+    expect(element.querySelector("[data-model-brand]")).toBeNull();
+    expect(element.querySelector("[data-model-provider-badge]")).toBeNull();
+    expect(element.querySelector("[data-provider-package-icon]")).toHaveAttribute(
+      "viewBox",
+      "0 0 32 40",
+    );
+  }
+
+  await using screen = await render(<Picker />);
+  const trigger = screen.getByRole("button", { name: "Choose model" });
+  expectBrandedIcon(trigger.element());
+  await trigger.click();
+  const gptRow = page.getByRole("option", { name: /GPT 6.2/ });
+  await expect.element(gptRow).toBeVisible();
+  expectBrandedIcon(gptRow.element());
+  await page.getByRole("button", { name: "OpenCode", exact: true }).click();
+  await expect.element(gptRow).toBeVisible();
+  expectBrandedIcon(gptRow.element());
+  const unknownRow = page.getByRole("option", { name: /Ergo 1.0/ });
+  await expect.element(unknownRow).toBeVisible();
+  expectProviderIcon(unknownRow.element());
+  const sidebar = page.getByRole("button", { name: "OpenCode", exact: true });
+  expectProviderIcon(sidebar.element());
+  const search = page.getByPlaceholder("Search models...");
+  await search.fill("GPT");
+  await expect.element(gptRow).toBeVisible();
+  expectBrandedIcon(gptRow.element());
+  const nativeRow = page.getByRole("option", { name: /GPT native/ });
+  await expect.element(nativeRow).toBeVisible();
+  expect(nativeRow.element().querySelector("[data-model-provider-badge]")).toBeNull();
+  expect(nativeRow.element().querySelector('svg[viewBox="100 100 411 411"]')).not.toBeNull();
+  await search.fill("Ergo");
+  await expect.element(unknownRow).toBeVisible();
+  await unknownRow.click();
+  await expect.element(trigger).toBeVisible();
+  expectProviderIcon(trigger.element());
+});
