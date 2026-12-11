@@ -79,6 +79,12 @@ const INSTANCE_BRANDS: Partial<Record<ProviderDriverKind, ModelBrand>> = {
   [ProviderDriverKind.make("grok")]: "xai",
 };
 
+export function ModelBrandIcon({ brand }: { readonly brand: ModelBrand | null }) {
+  if (brand === null) return null;
+  const Icon = MODEL_BRAND_ICONS[brand];
+  return <Icon className="size-3.5 shrink-0" aria-hidden />;
+}
+
 const PROVIDER_TEXT_COLOR_BY_PROVIDER: Partial<Record<ProviderDriverKind, string>> = {
   [ProviderDriverKind.make("codex")]: "text-black dark:text-white",
   [ProviderDriverKind.make("claudeAgent")]: "text-[#d97757]",

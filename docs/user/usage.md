@@ -47,6 +47,23 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 
 Open **Settings → Providers → Usage providers → Add hub**, choose the environment, and enter the hub URL and management key. Pools Codex, Claude, and Grok accounts under **Usage → Limits** (including Codex **Use reset**). Configure the provider's endpoint to the same URL if you want threads to display that hub's limits.
 
+## Track CLIProxyAPI requests by account
+
+On web and desktop, open **Usage → CLIProxy usage** to compare recorded requests and tokens across your connected environments. Expand an account to see which models it served. This view has its own history; the hub configured for **Usage → Limits** does not enable it.
+
+On each host with CLIProxyAPI v8.0.x and usage statistics enabled, set these variables in the T3 server's startup environment and restart T3:
+
+```sh
+T3CODE_CLIPROXY_USAGE_ENABLED=true
+T3CODE_CLIPROXY_USAGE_KEY_FILE=/absolute/path/to/cliproxy-management-key
+# Optional; defaults to http://127.0.0.1:8317
+T3CODE_CLIPROXY_USAGE_BASE_URL=http://127.0.0.1:8317
+```
+
+The key file should contain only the management key and be readable only by the server's OS account. The proxy must listen on loopback. Enable only one T3 collector per proxy, and only if it can own that proxy's usage queue. Reading the queue removes its records, so another usage dashboard or collector can take records away from T3 and vice versa.
+
+T3 retains up to 91 days of captured samples, including across restarts. The **Recorded since** date is the earliest saved sample. If T3 is offline long enough for the proxy's queue to expire, or if the proxy restarts before T3 reads it, those requests may be missing. Quota and balance stay **Unknown** unless the proxy reports an account-specific observation.
+
 ## Connect an HTTP quota source
 
 Open **Settings → Providers → Usage providers → Add HTTP source** with a GET endpoint (and optional bearer token) returning:

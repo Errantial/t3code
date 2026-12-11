@@ -79,6 +79,7 @@ import {
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
+import { CliproxyUsagePage } from "./CliproxyUsagePage";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
@@ -177,6 +178,15 @@ function UsageModelDialogHost({
 }
 
 export function UsagePage() {
+  const [showCliproxy, setShowCliproxy] = useState(false);
+  return showCliproxy ? (
+    <CliproxyUsagePage onBack={() => setShowCliproxy(false)} />
+  ) : (
+    <NativeUsagePage onOpenCliproxy={() => setShowCliproxy(true)} />
+  );
+}
+
+function NativeUsagePage({ onOpenCliproxy }: { readonly onOpenCliproxy: () => void }) {
   const [preferences, setPreferences] = useState(readUsagePagePreferences);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
@@ -526,6 +536,9 @@ export function UsagePage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           {topbarContent}
+          <Button variant="ghost" size="sm" onClick={onOpenCliproxy}>
+            {gt`CLIProxy usage`}
+          </Button>
           <AppRouteModalClose />
         </header>
 
