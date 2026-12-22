@@ -1091,6 +1091,262 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       );
       return { attached: Deferred.await(attached), terminal: Fiber.join(terminal) };
     });
+  const RUN = "ses_0workflowrunaaaaaaaaaaaaaa";
+  const MEMBER = "ses_0workflowmemberaaaaaaaaaaa";
+  const SCRIPT = "export const meta = { name: 'review', description: 'Review it' }";
+  const workflowTool = { sessionID: SESSION, assistantMessageID: "msg_assistant", id: "call-flow" };
+  const workflowReport = (
+    status: "running" | "completed" | "failed" | "stopped",
+    member?: Record<string, unknown>,
+  ) => ({
+    workflow: {
+      protocol: "ultracode/1",
+      runId: "wf_1",
+      name: "review",
+      description: "Review it",
+      status,
+      scriptPath: "/runs/wf_1/script.js",
+      sessionID: RUN,
+      phases: [{ index: 0, title: "Review" }],
+      agents: [
+        {
+          index: 0,
+          label: "logic",
+          phaseIndex: 0,
+          phaseTitle: "Review",
+          model: "opencode/big-pickle",
+          prompt: "Read the co…",
+          queuedAt: 10,
+          ...(member === undefined
+            ? { state: "queued" }
+            : { sessionID: MEMBER, startedAt: 20, ...member }),
+        },
+      ],
+      totalTokens: 7,
+      toolCalls: 0,
+      startedAt: 5,
+      durationMs: 100,
+    },
+  });
+  const workflowLaunch: ReadonlyArray<ProviderReplayEntry> = [
+    out("session.prompt", { sessionID: SESSION, id: PROMPT_ID, text: "<any>" }),
+    promptAccepted,
+    event("session.execution.started", { sessionID: SESSION }),
+    event("session.tool.input.started", { ...workflowTool, name: "workflow" }),
+    event("session.tool.called", {
+      ...workflowTool,
+      name: "workflow",
+      input: { script: SCRIPT },
+      executed: false,
+    }),
+    event("session.created", { ...childCreated(RUN), title: "Workflow · review" }),
+    event("session.tool.progress", { ...workflowTool, metadata: workflowReport("running") }),
+    event("session.created", { ...childCreated(MEMBER), parentID: RUN, title: "logic" }),
+    event("session.tool.progress", {
+      ...workflowTool,
+      metadata: workflowReport("running", { state: "running" }),
+    }),
+    event("session.inbox.enqueued", {
+      sessionID: MEMBER,
+      inboxID: "msg_member_prompt",
+      item: { type: "user", payload: { text: "Read the code carefully" }, delivery: "steer" },
+    }),
+    event("session.execution.started", { sessionID: MEMBER }),
+  ];
+  const workflowEnd = (
+    status: "completed" | "stopped",
+    member: Record<string, unknown>,
+  ): ReadonlyArray<ProviderReplayEntry> => [
+    event(
+      "session.tool.success",
+      {
+        ...workflowTool,
+        content: [{ type: "text", text: "Workflow done" }],
+        metadata: workflowReport(status, member),
+        executed: false,
+      },
+      undefined,
+      2,
+    ),
+    event("session.execution.succeeded", { sessionID: SESSION }),
+  ];
+  const collectWorkflow = (
+    runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+    onEvent: (event: ProviderAdapter.ProviderAdapterV2Event) => Effect.Effect<void> = () =>
+      Effect.void,
+  ) =>
+    runtime.events.pipe(
+      Stream.tap(onEvent),
+      Stream.takeUntil((event) => event.type === "turn.terminal"),
+      Stream.runCollect,
+      Effect.map((events) => {
+        const all = Array.from(events);
+        const tasks = new Map(
+          all.flatMap((e) =>
+            e.type === "subagent.updated" ? [[e.subagent.title, e.subagent] as const] : [],
+          ),
+        );
+        const items = new Map(
+          all.flatMap((e) =>
+            e.type === "turn_item.updated" ? [[e.turnItem.id, e.turnItem] as const] : [],
+          ),
+        );
+        return {
+          run: tasks.get("review")!,
+          member: tasks.get("logic")!,
+          items: [...items.values()],
+          messages: all.flatMap((e) => (e.type === "message.updated" ? [e.message] : [])),
+          threads: new Map(
+            all.flatMap((e) =>
+              e.type === "app_thread.created" ? [[e.appThread.id, e.appThread] as const] : [],
+            ),
+          ),
+          turns: new Map(
+            all.flatMap((e) =>
+              e.type === "provider_turn.updated"
+                ? [[e.providerTurn.id, e.providerTurn.status] as const]
+                : [],
+            ),
+          ),
+        };
+      }),
+      Effect.forkScoped,
+    );
+
+  it.effect("projects a workflow tool as a run with one thread per agent", () =>
+    Effect.gen(function* () {
+      const { runtime, thread } = yield* resumed([
+        ...workflowLaunch,
+        event("session.text.ended", {
+          sessionID: MEMBER,
+          assistantMessageID: "msg_member",
+          ordinal: 0,
+          text: "No bugs",
+        }),
+        event("session.execution.succeeded", { sessionID: MEMBER }),
+        event("session.tool.progress", {
+          ...workflowTool,
+          metadata: workflowReport("running", {
+            state: "completed",
+            completedAt: 30,
+            result: "No bugs",
+          }),
+        }),
+        // The script has returned, but its result is still on the way.
+        event("session.tool.progress", {
+          ...workflowTool,
+          metadata: workflowReport("completed", { state: "completed", completedAt: 30 }),
+        }),
+        ...workflowEnd("completed", { state: "completed", completedAt: 30, result: "No bugs" }),
+      ]);
+      const collected = yield* collectWorkflow(runtime);
+      yield* runtime.startTurn(withLineage(thread));
+      const { run, member, items, messages, threads, turns } = yield* Fiber.join(collected);
+
+      assert.deepInclude(run, { threadId, status: "completed", prompt: SCRIPT });
+      assert.equal(run.result, "Workflow done");
+      assert.deepEqual(run.workflow, {
+        name: "review",
+        runHandles: { runId: "wf_1", scriptPath: "/runs/wf_1/script.js" },
+        phases: [{ index: 0, title: "Review" }],
+        agents: [
+          {
+            index: 0,
+            label: "logic",
+            agentId: MEMBER,
+            childThreadId: member.childThreadId!,
+            state: "completed",
+            phaseIndex: 0,
+            phaseTitle: "Review",
+            model: "opencode/big-pickle",
+            queuedAt: 10,
+            startedAt: 20,
+            completedAt: 30,
+            prompt: "Read the co…",
+            result: "No bugs",
+          },
+        ],
+        totalTokens: 7,
+        toolCalls: 0,
+        durationMs: 100,
+      });
+      assert.deepInclude(member, { threadId: run.childThreadId!, status: "completed" });
+      assert.equal(threads.get(member.childThreadId!)?.lineage.parentThreadId, run.childThreadId);
+      // The generic tool item became the workflow's item instead of staying beside it.
+      assert.deepEqual(
+        items.filter((item) => item.threadId === threadId).map((item) => [item.type, item.status]),
+        [["subagent", "completed"]],
+      );
+      const opening = messages.filter((message) => message.role === "user");
+      assert.deepEqual(
+        opening.map(
+          (message) => [message.threadId, message.text, message.workflowScript === true] as const,
+        ),
+        [
+          [run.childThreadId!, SCRIPT, true],
+          [member.childThreadId!, "Read the code carefully", false],
+        ],
+      );
+      assert.deepEqual([...turns.values()], ["completed", "completed", "completed"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("stops a workflow through its plugin and lets the turn go on", () =>
+    Effect.gen(function* () {
+      const { runtime, thread } = yield* resumed([
+        ...workflowLaunch,
+        out("rpc.call", "<any>"),
+        reply("rpc.call", { output: { stopped: true } }),
+        event("session.execution.interrupted", { sessionID: MEMBER, reason: "user" }),
+        ...workflowEnd("stopped", { state: "failed", completedAt: 30, result: "stopped" }),
+      ]);
+      const running = yield* Deferred.make<string>();
+      const collected = yield* collectWorkflow(runtime, (event) =>
+        event.type === "subagent.updated" && event.subagent.workflow?.agents[0]?.state === "running"
+          ? Deferred.succeed(running, event.subagent.nativeTaskRef!.nativeId!)
+          : Effect.void,
+      );
+      yield* runtime.startTurn(withLineage(thread));
+      yield* runtime.stopTask!({ providerThread: thread, taskId: yield* Deferred.await(running) });
+      const { run, member, turns } = yield* Fiber.join(collected);
+      assert.equal(run.status, "interrupted");
+      assert.equal(member.status, "interrupted");
+      assert.deepEqual([...turns.values()], ["completed", "interrupted", "interrupted"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("leaves another plugin's workflow tool a plain tool call", () =>
+    Effect.gen(function* () {
+      const { runtime, thread } = yield* resumed([
+        ...workflowLaunch.slice(0, 5),
+        event("session.tool.progress", {
+          ...workflowTool,
+          metadata: { workflow: { name: "deploy" } },
+        }),
+        event(
+          "session.tool.success",
+          {
+            ...workflowTool,
+            content: [{ type: "text", text: "ok" }],
+            metadata: { workflow: { name: "deploy" } },
+            executed: false,
+          },
+          undefined,
+          2,
+        ),
+        event("session.execution.succeeded", { sessionID: SESSION }),
+      ]);
+      const collected = yield* collectWorkflow(runtime);
+      yield* runtime.startTurn(withLineage(thread));
+      const { run, items } = yield* Fiber.join(collected);
+      assert.isUndefined(run);
+      assert.deepEqual(
+        items.map((item) => [item.type, item.status]),
+        [["dynamic_tool", "completed"]],
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect.each([false, true, "thread", "failed", "burst", "unicode", "poll"] as const)(
     "tracks native background shells through launch, retained output, stop=%s",
     (stop) =>
@@ -4648,6 +4904,109 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         const request = yield* Fiber.join(requested);
         yield* runtime.respondToRuntimeRequest({ requestId: request!.id, decision });
       }),
+  );
+
+  const workflowGap = reconnected(
+    { [SESSION]: { type: "running" }, [MEMBER]: { type: "running" } },
+    undefined,
+    {
+      finish: undefined,
+      content: [
+        {
+          type: "tool",
+          id: workflowTool.id,
+          name: "workflow",
+          executed: false,
+          state: {
+            status: "running",
+            input: { script: SCRIPT },
+            content: [],
+            metadata: workflowReport("running", { state: "running" }),
+          },
+          time: { created: 2, ran: 2 },
+        },
+      ],
+    },
+  );
+  const memberRequests: ReadonlyArray<ProviderReplayEntry> = [
+    out("permission.list", { sessionID: MEMBER }),
+    replyData("permission.list", []),
+    out("session.form.list", { sessionID: MEMBER }),
+    replyData("session.form.list", []),
+  ];
+
+  it.effect("keeps a running workflow going after a reconnect", () =>
+    Effect.gen(function* () {
+      const { runtime, thread } = yield* resumed([
+        ...workflowLaunch,
+        ...workflowGap.slice(0, 4),
+        out("message.list", { sessionID: MEMBER, order: "desc", limit: "50" }),
+        reply("message.list", { data: [], cursor: {} }),
+        ...workflowGap.slice(4),
+        ...openRequests([]),
+        ...memberRequests,
+        event("session.execution.succeeded", { sessionID: MEMBER }),
+        ...workflowEnd("completed", { state: "completed", completedAt: 30, result: "No bugs" }),
+      ]);
+      const collected = yield* collectWorkflow(runtime);
+      yield* runtime.startTurn(withLineage(thread));
+      const { run, member, turns } = yield* Fiber.join(collected);
+      assert.deepInclude(run, { status: "completed", result: "Workflow done" });
+      assert.deepInclude(member, { status: "completed", result: "No bugs" });
+      assert.deepEqual([...turns.values()], ["completed", "completed", "completed"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("shows a workflow and its agent when both started during a reconnect", () =>
+    Effect.gen(function* () {
+      const { runtime, thread } = yield* resumed([
+        ...workflowLaunch.slice(0, 4),
+        event("session.created", { ...childCreated(RUN), title: "Workflow · review" }),
+        event("session.created", { ...childCreated(MEMBER), parentID: RUN, title: "logic" }),
+        ...workflowGap,
+        out("message.list", { sessionID: MEMBER, order: "desc", limit: "50" }),
+        reply("message.list", {
+          data: [
+            {
+              id: "msg_member",
+              time: { created: 2 },
+              type: "assistant",
+              agent: "general",
+              model: { id: "big-pickle", providerID: "opencode", variant: "default" },
+              content: [{ type: "text", text: "Reading the code" }],
+              finish: "stop",
+            },
+          ],
+          cursor: {},
+        }),
+        // Buffered from the moment the new stream opened, before the history was read.
+        event("session.tool.input.started", { ...workflowTool, name: "workflow" }),
+        ...openRequests([]),
+        ...memberRequests,
+        event("session.execution.succeeded", { sessionID: MEMBER }),
+        ...workflowEnd("completed", { state: "completed", completedAt: 30, result: "No bugs" }),
+      ]);
+      const collected = yield* collectWorkflow(runtime);
+      yield* runtime.startTurn(withLineage(thread));
+      const { run, member, items, messages, turns } = yield* Fiber.join(collected);
+      assert.deepInclude(run, { status: "completed", prompt: SCRIPT });
+      assert.isTrue(messages.find((message) => message.text === SCRIPT)?.workflowScript);
+      assert.deepEqual(
+        items.filter((item) => item.threadId === threadId).map((item) => [item.type, item.status]),
+        [["subagent", "completed"]],
+      );
+      assert.deepEqual(
+        [
+          ...new Map(
+            messages
+              .filter((message) => message.threadId === member.childThreadId)
+              .map((message) => [message.id, message.text]),
+          ).values(),
+        ],
+        ["Read the co…", "Reading the code"],
+      );
+      assert.deepEqual([...turns.values()], ["completed", "completed", "completed"]);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("keeps a background child's requests when its parent stops during reconciliation", () =>

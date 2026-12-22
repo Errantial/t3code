@@ -43,6 +43,7 @@ import {
   type ScheduledTaskId,
   ThreadId,
   type TurnItemId,
+  WORKFLOW_STOP_DRIVERS,
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -1681,15 +1682,16 @@ const make = Effect.gen(function* () {
       ) {
         return yield* new OrchestrationV2StopWorkflowError({ ...input, reason: "not-running" });
       }
-      if (task.origin !== "provider_native" || task.driver !== "claudeAgent") {
+      if (task.origin !== "provider_native" || !WORKFLOW_STOP_DRIVERS.has(task.driver)) {
         return yield* new OrchestrationV2StopWorkflowError({ ...input, reason: "unsupported" });
       }
-      const providerThreadId =
-        task.providerThreadId ??
-        records.runs.find((run) => run.id === task.runId)?.providerThreadId;
+      // OpenCode records the run's own provider thread on the task, which is not this thread's.
+      const runProviderThreadId = records.runs.find(
+        (run) => run.id === task.runId,
+      )?.providerThreadId;
       const providerThread = records.providerThreads.find(
         (candidate) =>
-          candidate.id === providerThreadId &&
+          (candidate.id === task.providerThreadId || candidate.id === runProviderThreadId) &&
           candidate.appThreadId === input.threadId &&
           candidate.providerInstanceId === task.providerInstanceId &&
           candidate.driver === task.driver,

@@ -34,6 +34,10 @@ Use the swarm composer command or the command palette to draft a brief, or call 
 
 The architect can use `swarm_status` to see retry state, `swarm_retry` to retry members, and `swarm_cancel` to stop members and their scheduled retries. Local turn budgets carry across replacement attempts. `swarm_verify` requires full access and a member worktree.
 
+## OpenCode workflows
+
+An OpenCode plugin can run a multi-agent workflow as one background tool call. When its `workflow` tool publishes run metadata, the thread shows the same workflow card as Claude: phases, one row per agent with model, tokens and duration, and a Stop control. Agent rows open the child session. The plugin is installed in OpenCode, not in T3.
+
 ## Status estimates and keyboard navigation
 
 The composer shows an **Estimate** while the thread works. The selected model receives a compact summary of the current request and recent activity, so treat the estimate as a forecast. In Settings you can turn it off, choose the model, change the interval, and control which details appear.

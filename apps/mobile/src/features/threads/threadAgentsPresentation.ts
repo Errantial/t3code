@@ -12,11 +12,12 @@ import {
   type SubagentWorkflowGroup,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import { REASONING_EFFORT_OPTION_IDS } from "@t3tools/client-runtime/state/thread-execution";
-import type {
-  EnvironmentId,
-  OrchestrationV2Subagent,
-  ServerProvider,
-  ThreadId,
+import {
+  type EnvironmentId,
+  type OrchestrationV2Subagent,
+  type ServerProvider,
+  type ThreadId,
+  WORKFLOW_STOP_DRIVERS,
 } from "@t3tools/contracts";
 import { copySorted } from "@t3tools/shared/Array";
 import { resolveSelectableModel } from "@t3tools/shared/model";
@@ -268,7 +269,7 @@ export function resolveSubagentStopTarget(
   if (subagent.workflow !== undefined) {
     return subagent.status === "running" &&
       subagent.origin === "provider_native" &&
-      subagent.driver === "claudeAgent" &&
+      WORKFLOW_STOP_DRIVERS.has(subagent.driver) &&
       Boolean(subagent.nativeTaskRef?.nativeId)
       ? {
           kind: "workflow" as const,

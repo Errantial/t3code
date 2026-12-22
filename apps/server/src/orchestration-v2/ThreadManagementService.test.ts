@@ -3,6 +3,7 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
+  NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2Run,
   type OrchestrationV2ProviderThread,
@@ -324,6 +325,69 @@ it.effect.each([
     expect(dispatched).toEqual(steers ? ["message.dispatch"] : []);
   }).pipe(Effect.provide(layerTest));
 });
+
+it.effect.each(["claudeAgent", "opencode", "codex"])("stopWorkflow for a %s workflow", (driver) =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:thread-management:workflow");
+    const subagentId = NodeId.make("node:thread-management:workflow");
+    const stopped: Array<unknown> = [];
+    const providerThread = {
+      id: "provider-thread:lead",
+      appThreadId: threadId,
+      providerInstanceId: "instance",
+      providerSessionId: ProviderSessionId.make("session"),
+      driver,
+    };
+    const layerTest = ThreadManagementService.layer.pipe(
+      Layer.provide(
+        Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+          get: () =>
+            Effect.succeedSome({
+              stopTask: (input: unknown) => Effect.sync(() => void stopped.push(input)),
+            } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime),
+        }),
+      ),
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: { id: threadId, deletedAt: null },
+              runs: [{ id: "run", providerThreadId: providerThread.id }],
+              providerThreads: [providerThread],
+              subagents: [
+                {
+                  id: subagentId,
+                  threadId,
+                  runId: "run",
+                  status: "running",
+                  origin: "provider_native",
+                  driver,
+                  providerInstanceId: "instance",
+                  // OpenCode names the run's own provider thread here; Claude names none.
+                  providerThreadId: driver === "opencode" ? "provider-thread:run" : null,
+                  nativeTaskRef: { nativeId: "call-flow" },
+                  workflow: { phases: [], agents: [] },
+                },
+              ],
+            } as unknown as OrchestrationV2ThreadProjection),
+        }),
+      ),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(layerReceiptsTest),
+    );
+    const service = yield* ThreadManagementService.ThreadManagementService.pipe(
+      Effect.provide(layerTest),
+    );
+    const reason = yield* service.stopWorkflow({ threadId, subagentId }).pipe(
+      Effect.as("stopped"),
+      Effect.catchTags({
+        OrchestrationV2StopWorkflowError: (error) => Effect.succeed(error.reason),
+      }),
+    );
+    expect(reason).toBe(driver === "codex" ? "unsupported" : "stopped");
+    expect(stopped).toEqual(driver === "codex" ? [] : [{ providerThread, taskId: "call-flow" }]);
+  }),
+);
 
 it.effect("waitForThread follows a restart continuation instead of the cut run", () =>
   Effect.gen(function* () {

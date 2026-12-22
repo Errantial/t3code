@@ -1075,6 +1075,9 @@ export const OrchestrationV2SubagentWorkflow = Schema.Struct({
 });
 export type OrchestrationV2SubagentWorkflow = typeof OrchestrationV2SubagentWorkflow.Type;
 
+/** Drivers whose adapter can stop one running workflow and leave the turn that started it running. */
+export const WORKFLOW_STOP_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "opencode"]);
+
 /**
  * Wire-only, for clients that opted in with `acceptDedupedBodies` or `dedupeBodies=1`: the field
  * was blanked because an earlier record on the same response or stream holds the same value.

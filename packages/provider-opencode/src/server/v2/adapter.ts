@@ -34,6 +34,7 @@ import {
   type OrchestrationV2PlanStep,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
+  type OrchestrationV2SubagentWorkflow,
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
   type MessageId,
@@ -67,6 +68,12 @@ import * as Stream from "effect/Stream";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as OpenCode2Client from "./OpenCode2Client.ts";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
+import {
+  openCodeWorkflow,
+  toSubagentWorkflow,
+  WORKFLOW_STOP_RPC,
+  type OpenCodeWorkflow,
+} from "./workflow.ts";
 import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -314,6 +321,10 @@ interface SubagentCall {
   status: OrchestrationV2Subagent["status"];
   result: string | null;
   completedAt: DateTime.Utc | null;
+  /** Set on a workflow tool's call, whose child is the run's session and never runs a model itself. */
+  workflow?: OrchestrationV2SubagentWorkflow;
+  /** The workflow's script, when the call carried one: the child's opening message. */
+  script?: string;
 }
 
 interface Wake {
@@ -1847,6 +1858,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           model: call.model,
           status: call.status,
           result: call.result,
+          ...(call.workflow === undefined ? {} : { workflow: call.workflow }),
           startedAt: call.startedAt,
           completedAt,
           updatedAt,
@@ -2291,7 +2303,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       child.sessionScopedBackground = false;
       child.model = info?.model ?? child.model;
       child.providerThread = withReportedModel(providerThread, child.model);
-      child.directory = call.state.directory;
+      child.directory = info?.location.directory ?? call.state.directory;
       child.agent = info?.agent ?? call.agent ?? child.agent;
       child.rules = info?.permissions ?? child.rules;
       threads.set(childId, child);
@@ -2418,6 +2430,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           nativeItemRef: ref(nativeId, "weak"),
           role: "user",
           text: prompt,
+          ...(subagent.call.script === undefined ? {} : { workflowScript: true }),
           ordinal: ordinalOf(turn, nativeId),
           now: startedAt,
         });
@@ -2915,6 +2928,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       state: ThreadState,
       turn: ActiveTurn,
       toolId: string,
+      known: Partial<SubagentCall> = {},
     ) {
       const nativeId = `${turn.scope}${toolId}`;
       const call: SubagentCall = {
@@ -2935,10 +2949,103 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         status: "running",
         result: null,
         completedAt: null,
+        ...known,
       };
       turn.usedSubagents = true;
       state.calls.set(toolId, call);
       yield* emitSubagent(call);
+      return call;
+    });
+
+    const childThreadIdOf = (sessionId: string) =>
+      idAllocator.derive.subagentThread({
+        driver,
+        nativeThreadId: sessionId,
+        providerInstanceId: instanceId,
+      });
+
+    /** A turn's workflow call, also once it has settled. */
+    const workflowCallOf = (turn: ActiveTurn, toolId: string) =>
+      [...threads.values()]
+        .map((state) => state.subagent?.call)
+        .find(
+          (call) => call?.workflow !== undefined && call.turn === turn && call.toolId === toolId,
+        );
+
+    /**
+     * Shows a workflow tool call as a subagent whose child thread holds the run and, below it, one
+     * thread per agent. Its first report turns the generic tool item into the workflow's own.
+     */
+    const onWorkflow = Effect.fnUntraced(function* (
+      state: ThreadState,
+      turn: ActiveTurn,
+      toolId: string,
+      workflow: OpenCodeWorkflow,
+      output?: string,
+    ) {
+      let call = state.calls.get(toolId);
+      if (call === undefined) {
+        // A reconnect reads the call again after it settled.
+        if (threads.has(workflow.sessionID)) {
+          turn.tools.delete(toolId);
+          return;
+        }
+        const script = stringField(turn.tools.get(toolId)?.input, "script");
+        turn.tools.delete(toolId);
+        call = yield* startCall(state, turn, toolId, {
+          startedAt: turn.startedAt.get(toolId) ?? (yield* DateTime.now),
+          prompt: script ?? workflow.description,
+          title: workflow.name,
+          ...(script === undefined ? {} : { script }),
+        });
+      }
+      call.workflow = toSubagentWorkflow(workflow, childThreadIdOf);
+      yield* attachChild(call, workflow.sessionID);
+      const run = call.child!;
+      yield* startChildTurn(run);
+      for (const agent of workflow.agents) {
+        if (agent.sessionID === undefined || run.active === undefined) continue;
+        const known = [...run.calls.values()].find(
+          (member) => member.child?.sessionId === agent.sessionID,
+        );
+        if (known === undefined && threads.has(agent.sessionID)) continue;
+        const member =
+          known ??
+          (yield* startCall(run, run.active, `agent:${agent.index}`, {
+            prompt: agent.prompt ?? agent.label,
+            title: agent.label,
+            model: agent.model ?? null,
+          }));
+        yield* attachChild(member, agent.sessionID);
+        // The report only previews the prompt; the full text arrives as the session's first message.
+        if (known === undefined) member.child!.subagent!.prompt = undefined;
+        if (agent.state === "completed" || agent.state === "failed") {
+          yield* settleCall(
+            member,
+            agent.state === "failed" && workflow.status === "stopped" ? "interrupted" : agent.state,
+            agent.result,
+          );
+        }
+      }
+      // The script can end before its last agents do; only the tool's result carries the output.
+      if (output === undefined || workflow.status === "running") return yield* emitSubagent(call);
+      if (run.active !== undefined) {
+        yield* emitText(
+          run,
+          run.active,
+          { assistantMessageID: `${workflow.sessionID}:result`, ordinal: 0 },
+          "text",
+          () => output,
+          true,
+        );
+      }
+      // Settling a completed call leaves its child's turn to end by itself, but this one has no execution.
+      if (workflow.status === "completed") yield* finishTurn(run, { status: "completed" });
+      yield* settleCall(
+        call,
+        workflow.status === "stopped" ? "interrupted" : workflow.status,
+        output,
+      );
     });
 
     const onTurnEvent = Effect.fnUntraced(function* (
@@ -2972,6 +3079,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         case "session.tool.input.started":
           turn.closingText = undefined;
           if (event.data.name === "question") return;
+          // A reconnect can read the call before its first event is replayed.
+          if (workflowCallOf(turn, event.data.id) !== undefined) return;
           if (event.data.name === "subagent") return yield* startCall(state, turn, event.data.id);
           turn.tools.set(event.data.id, { name: event.data.name, input: {} });
           turn.startedAt.set(event.data.id, yield* DateTime.now);
@@ -2993,11 +3102,20 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         }
         case "session.tool.progress": {
           const call = state.calls.get(event.data.id);
+          const workflow = openCodeWorkflow(event.data.metadata);
+          if (workflow !== undefined) {
+            return yield* onWorkflow(state, turn, event.data.id, workflow);
+          }
           const childId = stringField(event.data.metadata, "sessionID");
           if (call !== undefined && childId !== undefined) yield* attachChild(call, childId);
           return;
         }
         case "session.tool.success": {
+          const workflow = openCodeWorkflow(event.data.metadata);
+          if (workflow !== undefined) {
+            const output = textOf(event.data.content);
+            return yield* onWorkflow(state, turn, event.data.id, workflow, output);
+          }
           const call = state.calls.get(event.data.id);
           if (call !== undefined) {
             const childId = stringField(event.data.metadata, "sessionID");
@@ -3383,7 +3501,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const holderOf = (sessionId: string) => {
       const own = threads.get(sessionId);
       if (own !== undefined) return own.wakes.at(-1)?.running === true ? own : undefined;
-      const parent = announced.get(sessionId)?.parentID;
+      let parent = announced.get(sessionId)?.parentID;
+      while (parent !== undefined && !threads.has(parent)) parent = announced.get(parent)?.parentID;
       const holder = parent === undefined ? undefined : threads.get(parent);
       return holder !== undefined && holder.active === undefined && holder.wakes.length > 0
         ? holder
@@ -3518,6 +3637,17 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           announced.set(event.data.sessionID, event.data);
           holderOf(event.data.parentID)?.wakes.at(-1)?.children.add(event.data.sessionID);
         }
+        return;
+      }
+      // A workflow agent moves to its worktree before its call names it.
+      if (event.type === "session.moved") {
+        const { sessionID, location } = event.data;
+        const info = announced.get(sessionID);
+        if (info !== undefined) announced.set(sessionID, { ...info, location });
+        const state = threads.get(sessionID);
+        // Other subagents may have shells running, which stay reachable only where they started.
+        if (state?.subagent?.call.state.subagent?.call.workflow !== undefined)
+          state.directory = location.directory;
         return;
       }
       const holder = sessionId === undefined ? undefined : holderOf(sessionId);
@@ -3783,6 +3913,29 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               }
               if (part.type !== "tool") continue;
               turn.closingText = undefined;
+              const workflow =
+                "metadata" in part.state ? openCodeWorkflow(part.state.metadata) : undefined;
+              if (workflow !== undefined && part.state.status !== "error") {
+                const output =
+                  part.state.status === "completed" ? textOf(part.state.content) : undefined;
+                // The call's own event may be what was missed; its input holds the script.
+                const input = part.state.input;
+                if (!state.calls.has(part.id) && typeof input === "object" && input !== null) {
+                  turn.tools.set(part.id, {
+                    name: part.name,
+                    input: input as Record<string, unknown>,
+                  });
+                }
+                yield* onWorkflow(state, turn, part.id, workflow, output);
+                continue;
+              }
+              const running = workflowCallOf(turn, part.id);
+              if (running !== undefined) {
+                if (part.state.status === "error") {
+                  yield* settleCall(running, "failed", part.state.error.message);
+                }
+                continue;
+              }
               if (!turn.tools.has(part.id)) {
                 turn.tools.set(part.id, { name: part.name, input: {} });
                 turn.startedAt.set(part.id, yield* DateTime.now);
@@ -3855,7 +4008,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const reconcile = Effect.fn("OpenCode2Adapter.reconcile")(function* () {
       // Read deepest sessions first; subagent turns end before their waiting parents.
       const running = [...threads]
-        .filter(([, state]) => state.active !== undefined)
+        // A workflow run's session has no execution to look for; its tool call ends it.
+        .filter(
+          ([, state]) => state.active !== undefined && state.subagent?.call.workflow === undefined,
+        )
         .toSorted(([left], [right]) => callsAbove(right).length - callsAbove(left).length);
       const background = [...threads.values()].filter(
         (state) => state.subagent === undefined && hasBackground(state),
@@ -3912,6 +4068,25 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           }),
         );
       }
+      // Workflow agents that started during the gap were attached above, without their turn.
+      for (const [sessionId, state] of threads) {
+        const call = state.subagent?.call;
+        if (call?.state.subagent?.call.workflow === undefined || !(sessionId in active)) continue;
+        const started = yield* lock.withPermit(
+          Effect.gen(function* () {
+            if (state.active !== undefined || !isOrchestrationV2WorkActive(call.status))
+              return false;
+            state.subagent!.prompt ??= call.prompt;
+            yield* startChildTurn(state);
+            const turn = state.active as ActiveTurn | undefined;
+            if (turn === undefined) return false;
+            turn.missedEvents = true;
+            turn.before = null;
+            return true;
+          }),
+        );
+        if (started) yield* backfill(sessionId, state);
+      }
       for (const state of threads.values()) {
         yield* lock
           .withPermit(recoverImages(state).pipe(Effect.timeout(INVENTORY_TIMEOUT)))
@@ -3921,6 +4096,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         Effect.gen(function* () {
           for (const state of background) {
             for (const call of runningCalls(state)) {
+              // A run's session never executes and an agent idles between prompts, so neither is
+              // lost: the workflow's own reports, or the end of its turn, settle them.
+              if (call.workflow !== undefined || call.state.subagent?.call.workflow !== undefined)
+                continue;
               const child = call.child?.sessionId;
               if (child === undefined || !(child in active)) {
                 yield* settleCall(call, "interrupted", LOST_BACKGROUND);
@@ -5630,6 +5809,28 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           providerThread.nativeThreadRef == null
             ? undefined
             : threads.get(providerThread.nativeThreadRef.nativeId ?? "");
+        const workflow =
+          state && runningCalls(state).find((call) => call.nativeId === taskId)?.workflow;
+        if (state !== undefined && workflow !== undefined) {
+          // The tool then returns what the run had finished, and that settles the call.
+          yield* client.rpc
+            .call({
+              ...WORKFLOW_STOP_RPC,
+              location: { directory: state.directory },
+              input: { runId: workflow.runHandles?.runId },
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver,
+                    detail: "Could not stop the OpenCode workflow.",
+                    cause,
+                  }),
+              ),
+            );
+          return;
+        }
         if (state === undefined || shell === undefined || !sessionsOf(state).includes(shell.state))
           return;
         yield* lock.withPermit(stopShell(taskId)).pipe(

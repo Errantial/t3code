@@ -41,6 +41,7 @@ import {
   type ScopedThreadRef,
   type ServerProvider,
   type ThreadId,
+  WORKFLOW_STOP_DRIVERS,
 } from "@t3tools/contracts";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { groupBy } from "effect/Array";
@@ -948,7 +949,8 @@ export function ThreadRelationshipsPanel(props: {
       canOperateWorkflow &&
       workflowGroup?.workflow.status === "running" &&
       agent?.origin === "provider_native" &&
-      providerDriver === "claudeAgent";
+      providerDriver !== undefined &&
+      WORKFLOW_STOP_DRIVERS.has(providerDriver);
     const trailingVisibilityClass = (workflowGroup ? canStopWorkflow : canStop)
       ? "group-hover:opacity-0 group-focus-within:opacity-0 pointer-coarse:opacity-0 [@media(hover:none)]:opacity-0"
       : "";
