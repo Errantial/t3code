@@ -1154,7 +1154,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     event("session.execution.started", { sessionID: MEMBER }),
   ];
   const workflowEnd = (
-    status: "completed" | "stopped",
+    status: "completed" | "failed" | "stopped",
     member: Record<string, unknown>,
   ): ReadonlyArray<ProviderReplayEntry> => [
     event(
@@ -1311,7 +1311,52 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       const { run, member, turns } = yield* Fiber.join(collected);
       assert.equal(run.status, "interrupted");
       assert.equal(member.status, "interrupted");
+      // Not "failed": clients show an unfinished agent of a stopped run as stopped.
+      assert.deepInclude(run.workflow?.agents[0], { state: "running", completedAt: 30 });
+      assert.notProperty(run.workflow?.agents[0], "result");
       assert.deepEqual([...turns.values()], ["completed", "interrupted", "interrupted"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("ends the run's thread as failed when its workflow fails", () =>
+    Effect.gen(function* () {
+      const { runtime, thread } = yield* resumed([
+        ...workflowLaunch,
+        event("session.execution.succeeded", { sessionID: MEMBER }),
+        ...workflowEnd("failed", { state: "completed", completedAt: 30, result: "No bugs" }),
+      ]);
+      const collected = yield* collectWorkflow(runtime);
+      yield* runtime.startTurn(withLineage(thread));
+      const { run, member, turns } = yield* Fiber.join(collected);
+      assert.deepInclude(run, { status: "failed", result: "Workflow done" });
+      assert.equal(member.status, "completed");
+      assert.deepEqual([...turns.values()], ["completed", "failed", "completed"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("ends a workflow whose last report is unreadable", () =>
+    Effect.gen(function* () {
+      const { runtime, thread } = yield* resumed([
+        ...workflowLaunch,
+        event("session.execution.succeeded", { sessionID: MEMBER }),
+        event(
+          "session.tool.success",
+          {
+            ...workflowTool,
+            content: [{ type: "text", text: "Workflow done" }],
+            metadata: { workflow: { ...workflowReport("completed").workflow, name: " " } },
+            executed: false,
+          },
+          undefined,
+          2,
+        ),
+        event("session.execution.succeeded", { sessionID: SESSION }),
+      ]);
+      const collected = yield* collectWorkflow(runtime);
+      yield* runtime.startTurn(withLineage(thread));
+      const { run, turns } = yield* Fiber.join(collected);
+      assert.equal(run.status, "completed");
+      assert.deepEqual([...turns.values()], ["completed", "completed", "completed"]);
     }).pipe(Effect.scoped),
   );
 

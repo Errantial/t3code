@@ -70,6 +70,7 @@ import * as OpenCode2Client from "./OpenCode2Client.ts";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
 import {
   openCodeWorkflow,
+  stoppedWithRun,
   toSubagentWorkflow,
   WORKFLOW_STOP_RPC,
   type OpenCodeWorkflow,
@@ -3022,7 +3023,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         if (agent.state === "completed" || agent.state === "failed") {
           yield* settleCall(
             member,
-            agent.state === "failed" && workflow.status === "stopped" ? "interrupted" : agent.state,
+            stoppedWithRun(workflow, agent) ? "interrupted" : agent.state,
             agent.result,
           );
         }
@@ -3039,8 +3040,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           true,
         );
       }
-      // Settling a completed call leaves its child's turn to end by itself, but this one has no execution.
+      // The run's session has no execution, so nothing else ends its turn. A failed turn settles the call too.
+      call.result = output;
       if (workflow.status === "completed") yield* finishTurn(run, { status: "completed" });
+      if (workflow.status === "failed") {
+        const failure = makeProviderFailure({ message: output, class: "provider_error" });
+        yield* finishTurn(run, { status: "failed", failure });
+      }
       yield* settleCall(
         call,
         workflow.status === "stopped" ? "interrupted" : workflow.status,
@@ -3125,6 +3131,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               if (call.background) return;
               call.background = true;
               return yield* emitSubagent(call);
+            }
+            // A workflow whose last report is unreadable still has to end its run's turn.
+            if (call.workflow !== undefined && call.child !== undefined) {
+              yield* finishTurn(call.child, { status: "completed" });
             }
             return yield* settleCall(call, "completed", subagentOutput(textOf(event.data.content)));
           }
